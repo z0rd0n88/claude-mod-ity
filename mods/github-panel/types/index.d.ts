@@ -16,6 +16,8 @@ export type Item = {
   state: string
   isDraft: boolean
   author: string
+  /** The author owns, belongs to or collaborates on the repository; Task starts on one press. */
+  trusted: boolean
   assignees: string[]
   labels: string[]
   comments: number
@@ -41,6 +43,8 @@ export type Nav = {
   items: Item[]
   /** "owner/name#12" of the item whose details are shown instead of the list. */
   open?: string
+  /** "owner/name#12" of an outside author's item whose Task was pressed once and waits for a second press. */
+  confirm?: string
   error?: string
   fetchedAt?: string
   /** "owner/name#12" -> what the task launcher answered, for this session. */
