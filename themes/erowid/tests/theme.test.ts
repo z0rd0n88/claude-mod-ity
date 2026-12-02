@@ -93,8 +93,8 @@ describe('erowid', () => {
     const mounted = await $.ui.mount(backdrop('erowid', 'erowid-header'))
     const source = String(((await mounted.find({ type: 'Svg' }))?.props as { source: string }).source)
 
-    expect(source).toContain('<g transform="translate(0 44)">')
-    expect(source.indexOf('translate(0 44)')).toBeLessThan(source.indexOf('THE VAULTS OF'))
+    expect(source).toContain('<g transform="translate(0 64)">')
+    expect(source.indexOf('translate(0 64)')).toBeLessThan(source.indexOf('THE VAULTS OF'))
   })
 
   test('keeps the banner in view in a narrow pane and draws the margin art only when there is room', async $ => {

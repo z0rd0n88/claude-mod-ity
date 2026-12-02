@@ -122,7 +122,7 @@ function mandala(cx: number, cy: number, r: number): string {
 }
 
 // Desktop's toolbar covers the top of the window, so the whole header sits this many units lower, on bare ground.
-const HEADER_DROP = 44
+const HEADER_DROP = 64
 
 const TABS = [
   { x: 104, w: 112, label: 'Plants &amp; Drugs' },
