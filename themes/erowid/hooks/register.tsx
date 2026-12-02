@@ -121,6 +121,9 @@ function mandala(cx: number, cy: number, r: number): string {
   return `${shapes}<circle cx="${cx}" cy="${cy}" r="${(r * 0.1).toFixed(1)}" fill="#f2c14e" stroke="#ffffff" stroke-width="0.8"/>`
 }
 
+// Desktop's toolbar covers the top of the window, so the whole header sits this many units lower, on bare ground.
+const HEADER_DROP = 44
+
 const TABS = [
   { x: 104, w: 112, label: 'Plants &amp; Drugs' },
   { x: 222, w: 100, label: 'Mind &amp; Spirit' },
@@ -153,6 +156,7 @@ ${mandala(96, 620, 54)}
 ${mandala(1504, 330, 78)}
 ${mandala(1504, 620, 54)}
 </g>
+<g transform="translate(0 ${HEADER_DROP})">
 <rect width="1600" height="12" fill="#1b0f1b"/>
 <rect width="1600" height="12" fill="url(#weave)"/>
 <rect y="12" width="1600" height="1" fill="#8a7a8f"/>
@@ -170,6 +174,7 @@ ${TABS.map(
 ${mandala(1380, 34, 20)}
 ${mandala(1440, 34, 20)}
 ${mandala(1500, 34, 20)}
+</g>
 </svg>`
 
 export const register: Register = on => {
