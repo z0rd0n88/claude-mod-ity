@@ -1,40 +1,134 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, EngineInterface } from 'claude-code'
 
-import type { Feed, Issue } from '../types'
+import type { Item, Kind, Nav, Sort, State, Who } from '../types'
 
 const PANE = 'github'
-const feed = atom({ plugin: 'github-panel', key: 'feed' } as const, { issues: [] } as Feed, {
-  shape: 'feed-1',
-})
+const ALL = '*'
+const PAGE = 30
+const nav = atom(
+  { plugin: 'github-panel', key: 'nav' } as const,
+  {
+    repos: [], owner: ALL, repo: ALL, kind: 'issue', state: 'open', who: 'anyone', sort: 'updated',
+    label: '', query: '', limit: PAGE, items: [], launched: {},
+  } as Nav,
+  { shape: 'nav-1' },
+)
 
-// ponytail: one gh call per open/refresh, assigned-to-me issues only.
-// Add PRs tab, project switcher and search when this slice is confirmed.
-async function fetchIssues($: EngineInterface): Promise<void> {
-  const ran = await $.process.run(
-    [
-      'gh', 'search', 'issues',
-      '--assignee', '@me', '--state', 'open',
-      '--sort', 'updated', '--limit', '30',
-      '--json', 'number,title,repository,url,updatedAt',
-    ],
-    { timeoutMs: 20_000 },
-  )
-  if (ran.exitCode !== 0) {
-    await update($, feed, f => ({ ...f, error: ran.stderr.trim() || `gh exited ${ran.exitCode}` }))
-    return
+/** What the person can choose; a change to any of it starts a new search. */
+type Choice = Pick<Nav, 'owner' | 'repo' | 'kind' | 'state' | 'who' | 'sort' | 'label' | 'query' | 'limit'>
+const choiceOf = (n: Nav): string =>
+  JSON.stringify([n.owner, n.repo, n.kind, n.state, n.who, n.sort, n.label, n.query, n.limit])
+const ownerOf = (repo: string): string => repo.slice(0, repo.indexOf('/'))
+const reposIn = (n: Nav): string[] => (n.owner === ALL ? n.repos : n.repos.filter(r => ownerOf(r) === n.owner))
+
+async function fail($: EngineInterface, ran: { exitCode: number; stderr: string }): Promise<void> {
+  await update($, nav, n => ({ ...n, error: ran.stderr.trim() || `gh exited ${ran.exitCode}` }))
+}
+
+// Every repository the account can reach: its own, its organizations', and ones it collaborates on.
+async function fetchRepos($: EngineInterface): Promise<void> {
+  const ran = await $.process.run(['gh', 'api', 'user/repos', '--paginate', '--jq', '.[].full_name'], { timeoutMs: 30_000 })
+  if (ran.exitCode !== 0) return fail($, ran)
+  const repos = ran.stdout.split('\n').filter(Boolean).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))
+  await update($, nav, n => ({ ...n, repos }))
+}
+
+// The gh flags for the person's choices. Search text goes after "--", so it is never read as a flag.
+function searchArgv(n: Nav): string[] {
+  const pr = n.kind === 'pr'
+  const scope = n.repo === ALL ? reposIn(n) : [n.repo]
+  const flags: string[] = []
+  if (n.state === 'open' || n.state === 'draft') flags.push('--state', 'open')
+  if (n.state === 'closed') flags.push('--state', 'closed')
+  if (n.state === 'draft') flags.push('--draft')
+  if (n.state === 'merged') flags.push('--merged')
+  const who = { anyone: '', assigned: '--assignee', author: '--author', mentions: '--mentions', review: '--review-requested' }[n.who]
+  if (who) flags.push(who, '@me')
+  if (n.label.trim()) flags.push('--label', n.label.trim())
+  // gh's "closed" includes merged pull requests; here Closed means closed without merging
+  // One argument per word: gh quotes an argument that holds a space, which turns the search into an exact phrase
+  const words = [...n.query.trim().split(/\s+/), pr && n.state === 'closed' ? 'is:unmerged' : ''].filter(Boolean)
+  return [
+    'gh', 'search', pr ? 'prs' : 'issues',
+    ...scope.flatMap(r => ['--repo', r]),
+    ...flags,
+    '--sort', n.sort, '--limit', String(n.limit),
+    '--json', `number,title,repository,url,updatedAt,createdAt,state,author,assignees,labels,commentsCount,body${pr ? ',isDraft' : ''}`,
+    ...(words.length ? ['--', ...words] : []),
+  ]
+}
+
+async function fetchItems($: EngineInterface): Promise<void> {
+  const asked = await read($, nav)
+  if (reposIn(asked).length === 0) return
+  const ran = await $.process.run(searchArgv(asked), { timeoutMs: 30_000 })
+  if (ran.exitCode !== 0) return fail($, ran)
+  type Row = {
+    number: number; title: string; url: string; updatedAt: string; createdAt: string; state: string; isDraft?: boolean
+    author?: { login?: string }; assignees?: { login: string }[]; labels?: { name: string }[]
+    commentsCount?: number; body?: string; repository: { nameWithOwner: string }
   }
-  type Row = { number: number; title: string; url: string; updatedAt: string; repository: { nameWithOwner: string } }
-  const rows = JSON.parse(ran.stdout) as Row[]
-  const issues: Issue[] = rows.map(r => ({
-    number: r.number, title: r.title, url: r.url, updatedAt: r.updatedAt, repo: r.repository.nameWithOwner,
+  const items: Item[] = (JSON.parse(ran.stdout) as Row[]).map(r => ({
+    number: r.number, title: r.title, url: r.url, updatedAt: r.updatedAt, createdAt: r.createdAt,
+    repo: r.repository.nameWithOwner, state: r.state, isDraft: r.isDraft === true,
+    author: r.author?.login || 'unknown',
+    assignees: (r.assignees ?? []).map(a => a.login),
+    labels: (r.labels ?? []).map(l => l.name),
+    comments: r.commentsCount ?? 0,
+    // Markdown takes tab and newline as its only control characters; a long body is cut to keep state small
+    body: (r.body ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').slice(0, 20_000),
   }))
-  await update($, feed, () => ({ issues, fetchedAt: new Date().toISOString() }))
+  // A slow answer for a choice the person has since changed is dropped
+  await update($, nav, n =>
+    choiceOf(n) === choiceOf(asked) ? { ...n, items, error: undefined, fetchedAt: new Date().toISOString() } : n,
+  )
+}
+
+async function refresh($: EngineInterface): Promise<void> {
+  await fetchRepos($)
+  await fetchItems($)
+}
+
+async function choose($: EngineInterface, pick: Partial<Choice>): Promise<void> {
+  await update($, nav, n => {
+    const m: Nav = { ...n, ...pick, error: undefined }
+    if (pick.owner !== undefined) m.repo = ALL // the repository list changes with the owner
+    if (m.kind === 'issue' && (m.state === 'merged' || m.state === 'draft')) m.state = 'open'
+    if (m.kind === 'issue' && m.who === 'review') m.who = 'anyone'
+    if (pick.limit !== undefined) return m // Show more: keep the rows on screen while the next page loads
+    return { ...m, limit: PAGE, items: [], open: undefined, fetchedAt: undefined }
+  })
+  await fetchItems($)
+}
+
+// Hands one item to the big-next-job skill through the bundled launcher: repo, kind and number, never its text.
+async function launch($: EngineInterface, item: Item, kind: Kind): Promise<void> {
+  const id = `${item.repo}#${item.number}`
+  const say = (text: string) => update($, nav, n => ({ ...n, launched: { ...n.launched, [id]: text } }))
+  await say('Starting')
+  try {
+    const ran = await $.process.run(
+      ['python3', `${$.plugin.root}/scripts/task-launch`, item.repo, kind, String(item.number)],
+      { timeoutMs: 120_000 },
+    )
+    type Answer = { ok: boolean; checkout?: string; attach?: string; reason?: string; detail?: string }
+    const line = ran.stdout.trim().split('\n').pop() ?? ''
+    if (!line.startsWith('{')) return void (await say(ran.stderr.trim() || `launcher exited ${ran.exitCode}`))
+    const a = JSON.parse(line) as Answer
+    await say(a.ok ? `Started in ${a.checkout}. Watch: ${a.attach}` : `Not started (${a.reason}): ${a.detail}`)
+  } catch (err) {
+    await say(`Launcher failed: ${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
+async function show($: EngineInterface, open: string | undefined): Promise<void> {
+  await update($, nav, n => ({ ...n, open }))
 }
 
 async function openPane($: EngineInterface): Promise<void> {
   await $.ui.open({ id: PANE, title: 'GitHub', focus: true })
-  void fetchIssues($)
+  void refresh($)
 }
 
 async function togglePane($: EngineInterface): Promise<void> {
@@ -43,12 +137,19 @@ async function togglePane($: EngineInterface): Promise<void> {
   else await openPane($)
 }
 
+const age = (iso: string): string => {
+  const h = Math.round((Date.now() - Date.parse(iso)) / 3_600_000)
+  return h < 24 ? `${h}h` : `${Math.round(h / 24)}d`
+}
+const stateWord = (i: Item): string =>
+  i.state === 'merged' ? 'Merged' : i.state === 'closed' ? 'Closed' : i.isDraft ? 'Draft' : 'Open'
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'github', description: 'Toggle the GitHub issues pane' })
+    await $.command.register({ name: 'github', description: 'Toggle the GitHub navigator pane' })
     const started = await next(e)
     $.ui.status(undefined) // an earlier version pinned text here
-    void fetchIssues($)
+    void refresh($)
     return started
   })
 
@@ -66,37 +167,118 @@ export const register: Register = on => {
     const below = await next(e)
     return (
       <Box gap={1}>
-        <Button key="open-github" plain dimColor onPress={() => void togglePane($)}>{'\u{1D50A}\u210c'}</Button>
+        <Button key="open-github" plain dimColor onPress={() => void togglePane($)}>{'\u{1D50A}ℌ'}</Button>
         {below}
       </Box>
     )
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Button, Link } = $.ui.resolve(e)
-    const f = await read($, feed)
-    const age = (iso: string) => {
-      const h = Math.round((Date.now() - Date.parse(iso)) / 3_600_000)
-      return h < 24 ? `${h}h` : `${Math.round(h / 24)}d`
+    const { Box, Text, Button, Link, Select, Input, Markdown } = $.ui.resolve(e)
+    const n = await read($, nav)
+    const pr = n.kind === 'pr'
+    const noun = pr ? 'pull requests' : 'issues'
+    const taskButton = (i: Item) =>
+      i.state === 'open' && <Button key={`task:${i.repo}#${i.number}`} onPress={() => void launch($, i, n.kind)}>Task</Button>
+
+    // Details of one item, in place of the list
+    const shown = n.open && n.items.find(i => `${i.repo}#${i.number}` === n.open)
+    if (shown) {
+      const id = `${shown.repo}#${shown.number}`
+      return (
+        <Box flexDirection="column">
+          <Box alignItems="center" gap={1}>
+            <Button key="back" onPress={() => void show($, undefined)}>Back</Button>
+            <Link href={shown.url} label="Open on GitHub" />
+            {taskButton(shown)}
+          </Box>
+          <Text dimColor>{id}</Text>
+          <Text bold>{shown.title}</Text>
+          <Text dimColor>
+            {`${stateWord(shown)} · by ${shown.author} · opened ${shown.createdAt.slice(0, 10)} · updated ${age(shown.updatedAt)} ago · ${shown.comments} comments`}
+          </Text>
+          {shown.assignees.length > 0 && <Text dimColor>{`Assigned: ${shown.assignees.join(', ')}`}</Text>}
+          {shown.labels.length > 0 && <Text dimColor>{`Labels: ${shown.labels.join(', ')}`}</Text>}
+          {n.launched[id] && <Text>{n.launched[id]}</Text>}
+          <Markdown text={shown.body || '_No description._'} />
+        </Box>
+      )
     }
+
+    const owners = [...new Set(n.repos.map(ownerOf))]
+      .sort((a, b) => n.repos.filter(r => ownerOf(r) === b).length - n.repos.filter(r => ownerOf(r) === a).length)
+    const inOwner = reposIn(n)
+    const states: { value: State; label: string }[] = pr
+      ? [{ value: 'open', label: 'Open' }, { value: 'draft', label: 'Draft' }, { value: 'merged', label: 'Merged' }, { value: 'closed', label: 'Closed unmerged' }, { value: 'all', label: 'Any state' }]
+      : [{ value: 'open', label: 'Open' }, { value: 'closed', label: 'Closed' }, { value: 'all', label: 'Any state' }]
+    const whos: { value: Who; label: string }[] = [
+      { value: 'anyone', label: 'Anyone' }, { value: 'assigned', label: 'Assigned to me' },
+      { value: 'author', label: 'Created by me' }, { value: 'mentions', label: 'Mentions me' },
+      ...(pr ? [{ value: 'review' as const, label: 'Review requested from me' }] : []),
+    ]
+    const sorts: { value: Sort; label: string }[] = [
+      { value: 'updated', label: 'Recently updated' }, { value: 'created', label: 'Newest' }, { value: 'comments', label: 'Most commented' },
+    ]
 
     return (
       <Box flexDirection="column">
+        <Select
+          key="owner"
+          label="Owner"
+          value={n.owner}
+          options={[{ value: ALL, label: 'All owners' }, ...owners.map(o => ({ value: o }))]}
+          onSelect={v => void choose($, { owner: v })}
+        />
+        <Select
+          key="repo"
+          label="Repository"
+          value={n.repo}
+          options={[
+            { value: ALL, label: `All ${inOwner.length} repositories` },
+            ...inOwner.map(r => ({ value: r, label: n.owner === ALL ? r : r.slice(n.owner.length + 1) })),
+          ]}
+          onSelect={v => void choose($, { repo: v })}
+        />
         <Box alignItems="center" gap={1}>
-          <Text bold>Issues assigned to me</Text>
-          <Text> </Text>
-          <Button key="refresh" onPress={() => void fetchIssues($)}>Refresh</Button>
+          <Select
+            key="kind"
+            label="Show"
+            value={n.kind}
+            options={[{ value: 'issue', label: 'Issues' }, { value: 'pr', label: 'Pull requests' }]}
+            onSelect={v => void choose($, { kind: v as Kind })}
+          />
+          <Select key="state" label="State" value={n.state} options={states} onSelect={v => void choose($, { state: v as State })} />
         </Box>
-        {f.error && <Text color="red">{f.error}</Text>}
-        {!f.error && !f.fetchedAt && <Text dimColor>Loading...</Text>}
-        {f.fetchedAt && f.issues.length === 0 && <Text dimColor>No open issues assigned to you.</Text>}
-        {f.issues.map(i => (
-          <Box key={`${i.repo}#${i.number}`}>
-            <Text dimColor>{age(i.updatedAt).padStart(3)} </Text>
-            <Link href={i.url} label={`#${i.number} ${i.title}`} />
-            <Text dimColor> {i.repo}</Text>
-          </Box>
-        ))}
+        <Box alignItems="center" gap={1}>
+          <Select key="who" label="Involving" value={n.who} options={whos} onSelect={v => void choose($, { who: v as Who })} />
+          <Select key="sort" label="Sort" value={n.sort} options={sorts} onSelect={v => void choose($, { sort: v as Sort })} />
+        </Box>
+        <Input key="label" label="Label" placeholder="any" value={n.label} submitLabel="filter" onSubmit={v => void choose($, { label: v })} />
+        <Input key="query" label="Search" placeholder="words or GitHub qualifiers" value={n.query} submitLabel="search" onSubmit={v => void choose($, { query: v })} />
+        <Box alignItems="center" gap={1}>
+          <Text dimColor>{n.fetchedAt ? `${n.items.length} ${noun}` : ''}</Text>
+          <Button key="refresh" onPress={() => void refresh($)}>Refresh</Button>
+        </Box>
+        {n.error && <Text color="red">{n.error}</Text>}
+        {!n.error && !n.fetchedAt && <Text dimColor>Loading...</Text>}
+        {n.fetchedAt && n.items.length === 0 && <Text dimColor>No {noun} match.</Text>}
+        {n.items.map(i => {
+          const id = `${i.repo}#${i.number}`
+          return (
+            <Box key={id} flexDirection="column">
+              <Box gap={1}>
+                <Text dimColor>{age(i.updatedAt).padStart(3)}</Text>
+                <Link href={i.url} label={`#${i.number} ${i.title}`} />
+                {n.repo === ALL && <Text dimColor>{i.repo}</Text>}
+                {n.state === 'all' && <Text dimColor>{stateWord(i)}</Text>}
+                <Button key={`details:${id}`} onPress={() => void show($, id)}>Details</Button>
+                {taskButton(i)}
+              </Box>
+              {n.launched[id] && <Text dimColor>{n.launched[id]}</Text>}
+            </Box>
+          )
+        })}
+        {n.items.length >= n.limit && <Button key="more" onPress={() => void choose($, { limit: n.limit + PAGE })}>Show more</Button>}
       </Box>
     )
   })
