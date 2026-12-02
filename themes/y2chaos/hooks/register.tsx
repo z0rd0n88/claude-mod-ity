@@ -107,6 +107,79 @@ function alien(cx: number, cy: number, s: number, tilt: number): string {
   )
 }
 
+// The early-internet icons that sit under the two alien heads. Each is a simple vector tribute drawn around its own
+// origin (about 60 wide) and moved into place by one group, with a small caption under it.
+function icon(cx: number, cy: number, s: number, caption: string, art: string): string {
+  return (
+    `<g transform="translate(${cx} ${cy}) scale(${s})">${art}</g>` +
+    `<text class="tiny" x="${cx}" y="${(cy + 50 * s).toFixed(1)}" text-anchor="middle">${caption}</text>`
+  )
+}
+
+// Napster: the cat in headphones.
+function napster(cx: number, cy: number, s: number): string {
+  return icon(
+    cx,
+    cy,
+    s,
+    'napster',
+    `<polygon points="-27,-6 -23,-38 -5,-20" fill="#F3EFE4"/><polygon points="27,-6 23,-38 5,-20" fill="#F3EFE4"/>` +
+      `<ellipse cx="0" cy="6" rx="28" ry="25" fill="#F3EFE4"/>` +
+      `<path d="M-33 2 A33 36 0 0 1 33 2" fill="none" stroke="#9685E0" stroke-width="6" stroke-linecap="round"/>` +
+      `<rect x="-41" y="-4" width="13" height="22" rx="5" fill="#9685E0"/><rect x="28" y="-4" width="13" height="22" rx="5" fill="#9685E0"/>` +
+      `<ellipse cx="-11" cy="2" rx="4.5" ry="6" fill="#161513"/><ellipse cx="11" cy="2" rx="4.5" ry="6" fill="#161513"/>` +
+      `<polygon points="-4,14 4,14 0,19" fill="#F16082"/>` +
+      `<path d="M-8 22 Q0 28 8 22" fill="none" stroke="#161513" stroke-width="2" stroke-linecap="round"/>`,
+  )
+}
+
+// LimeWire: a slice of lime.
+function limewire(cx: number, cy: number, s: number): string {
+  let spokes = ''
+
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4
+    spokes += `<line x1="0" y1="0" x2="${(22 * Math.cos(a)).toFixed(1)}" y2="${(22 * Math.sin(a)).toFixed(1)}" stroke="#F3EFE4" stroke-width="2.5"/>`
+  }
+
+  return icon(
+    cx,
+    cy,
+    s,
+    'limewire',
+    `<circle r="32" fill="#34D399"/><circle r="27" fill="#F3EFE4"/><circle r="23" fill="#8FE04A"/>${spokes}<circle r="4" fill="#F3EFE4"/>`,
+  )
+}
+
+// The old Windows logo: the four-colored waving flag.
+function windows(cx: number, cy: number, s: number): string {
+  return icon(
+    cx,
+    cy,
+    s,
+    'windows 95',
+    `<path d="M-30 -22 Q-16 -30 -2 -24 L-2 -2 Q-16 -8 -30 0 Z" fill="#F25022"/>` +
+      `<path d="M2 -24 Q16 -18 30 -26 L30 -4 Q16 4 2 -2 Z" fill="#7FBA00"/>` +
+      `<path d="M-30 4 Q-16 -2 -2 2 L-2 24 Q-16 18 -30 26 Z" fill="#00A4EF"/>` +
+      `<path d="M2 2 Q16 8 30 0 L30 22 Q16 30 2 24 Z" fill="#FFB900"/>`,
+  )
+}
+
+// AOL: the yellow running man on blue.
+function aol(cx: number, cy: number, s: number): string {
+  const limb = 'fill="none" stroke="#F4E23D" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"'
+
+  return icon(
+    cx,
+    cy,
+    s,
+    'aol',
+    `<rect x="-34" y="-34" width="68" height="68" rx="10" fill="#1F5FBF"/><circle cx="6" cy="-21" r="7" fill="#F4E23D"/>` +
+      `<path d="M4 -11 L-2 6" ${limb}/><path d="M3 -8 L-16 -2" ${limb}/><path d="M3 -8 L18 4" ${limb}/>` +
+      `<path d="M-2 6 L-17 22" ${limb}/><path d="M-2 6 L10 16 L6 27" ${limb}/>`,
+  )
+}
+
 // Text in a margin column, centered on it. Lines stack downwards from y.
 function words(cx: number, y: number, cls: string, lines: string[], step = 20): string {
   return lines.map((line, i) => `<text class="${cls}" x="${cx}" y="${y + i * step}" text-anchor="middle">${line}</text>`).join('')
@@ -221,10 +294,10 @@ ${words(100, 40, 'blink', ['~*~ WeLcOmE 2 My PaGe ~*~'])}
 ${alien(100, 120, 1, -8)}
 ${words(100, 210, 'quote', ['THE TRUTH', 'IS OUT THERE'])}
 ${saucer(100, 280, 0.7)}
-${alien(100, 410, 0.8, 10)}
+${napster(100, 410, 0.9)}
 ${words(100, 480, 'quote', ['I WANT TO', 'BELIEVE'])}
 ${counter(100, 540, '000042')}
-${alien(100, 650, 0.6, -14)}
+${windows(100, 650, 0.8)}
 ${yinYang(100, 740, 36)}
 ${words(100, 810, 'blink', ['sign my guestbook!!!1!'])}
 ${words(100, 840, 'tiny', ['(c) 1998 ~*~ no flames plz'])}
@@ -232,12 +305,12 @@ ${words(1500, 40, 'blink', ['!!! Y2K IS COMING !!!'])}
 ${alien(1500, 120, 1, 9)}
 ${words(1500, 210, 'quote', ['TRUST', 'NO ONE'])}
 ${xfiles(1500, 252, 1.1)}
-${alien(1500, 410, 0.8, -10)}
+${aol(1500, 410, 0.9)}
 ${words(1500, 480, 'quote', ['DENY', 'EVERYTHING'])}
 ${words(1500, 540, 'ring', ['&lt;&lt; prev | X-PHILE WEBRING | next &gt;&gt;'], 18)}
 ${words(1500, 570, 'tiny', ['you&apos;ve got mail!', 'now playing: spooky_theme.mid'], 16)}
 ${saucer(1500, 630, 0.6)}
-${alien(1500, 740, 0.6, 16)}
+${limewire(1500, 740, 0.8)}
 ${words(1500, 810, 'tiny', ['best viewed in Netscape 4.0', '@ 800x600 w/ 16-bit color'], 16)}
 ${words(1500, 850, 'blink', ['* SpAcE CaDeT 4 LyFe *'])}
 </g>
