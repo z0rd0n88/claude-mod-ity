@@ -208,7 +208,7 @@ const BACKDROP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"
 <g class="art">
 ${rain(8, 12)}
 ${rain(1400, 13)}
-${words(100, 40, 'blink', ['~*~ WeLcOmE 2 My PaGe ~*~'])}
+${words(100, 40, 'blink', ['~*~ WeLcOmE 2 My PaGe ~*~', 'v0.4.4 frame+smil'], 16)}
 ${alien(100, 120, 1, -8)}
 ${words(100, 210, 'quote', ['THE TRUTH', 'IS OUT THERE'])}
 ${saucer(100, 280, 0.7)}
@@ -218,7 +218,7 @@ ${counter(100, 540, '000042')}
 ${alien(100, 650, 0.6, -14)}
 ${yinYang(100, 740, 36)}
 ${words(100, 810, 'blink', ['sign my guestbook!!!1!'])}
-${words(100, 840, 'tiny', ['(c) 1998 ~*~ no flames plz', 'v0.4.3 frame+smil'])}
+${words(100, 840, 'tiny', ['(c) 1998 ~*~ no flames plz'])}
 ${words(1500, 40, 'blink', ['!!! Y2K IS COMING !!!'])}
 ${alien(1500, 120, 1, 9)}
 ${words(1500, 210, 'quote', ['TRUST', 'NO ONE'])}
