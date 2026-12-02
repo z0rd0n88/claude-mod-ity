@@ -4,41 +4,42 @@ import { makeColors } from './make-colors.js'
 
 const SCENE = 'y2chaos-header'
 
-// Y2Chaos is the late-90s web at full volume: a black-purple night with alien-green and hot pink, and a cream
-// day that looks like a page someone cut out of a 1998 magazine. Every role is a loud color on purpose.
+// Y2Chaos keeps its early-web margin art but sits on a warm charcoal night that is easy on the eyes: cream text instead
+// of white, and color kept for meaning (green good, pink bad, amber open, purple a third thing). Depth comes from
+// slightly lighter fills, not borders or glow.
 const { theme } = makeColors({
   label: 'Y2Chaos',
-  roles: { accent: '#39ff14', danger: '#ff2a6d', success: '#7cfc00', warning: '#ffd300', pro: '#ff2fb3' },
+  roles: { accent: '#F3EFE4', danger: '#F16082', success: '#34D399', warning: '#FFA62B', pro: '#9685E0' },
   light: {
-    roles: { accent: '#0a7d1f', success: '#2e8b00', warning: '#b58900', pro: '#c2187a' },
+    roles: { accent: '#161513', danger: '#C2335A', success: '#0D7A55', warning: '#A85F00', pro: '#6A55C4' },
     gray: {
       anchors: {
-        'surface-0': '#fbe9a8',
-        'surface-1': '#fff6d5',
-        'surface-2': '#fff9e6',
-        'surface-3': '#fff9e6',
-        'text-primary': '#1a0b3a',
-        'text-secondary': '#3d2a66',
-        'text-muted': '#6b5a8a',
+        'surface-0': '#EDE8DA',
+        'surface-1': '#F3EFE4',
+        'surface-2': '#FAF7EE',
+        'surface-3': '#FAF7EE',
+        'text-primary': '#161513',
+        'text-secondary': '#46423A',
+        'text-muted': '#6E695F',
       },
     },
   },
   dark: {
     gray: {
       anchors: {
-        'surface-0': '#0d0221',
-        'surface-1': '#1a0b3a',
-        'surface-2': '#2a0f4a',
-        'surface-3': '#2a0f4a',
-        'text-primary': '#f5f0ff',
-        'text-secondary': '#c9b8ff',
-        'text-muted': '#8f7fb8',
+        'surface-0': '#161513',
+        'surface-1': '#201E1B',
+        'surface-2': '#2B2925',
+        'surface-3': '#2B2925',
+        'text-primary': '#F3EFE4',
+        'text-secondary': '#B8B3A7',
+        'text-muted': '#A39E92',
       },
     },
   },
 })
 
-// Square, loud and a little crooked: a heavy sans for everything, bold titles, 2px borders.
+// Soft and quiet: a regular-weight sans for body text, bold titles, rounded corners and no borders.
 // Every color here is a design-system name, so one rule follows the person's light or dark mode.
 const PLAIN: ThemeSetArgs = {
   colors: theme,
@@ -48,23 +49,21 @@ const PLAIN: ThemeSetArgs = {
 
 // Claude Code before v2.1.330 refuses a theme that holds a style, so it is added apart from PLAIN.
 const STYLE = {
-  Text: { fontFamily: ['sans'], fontWeight: 'semibold', fontSize: 14, lineHeight: 22, letterSpacing: 0.1 },
-  Heading: { fontFamily: ['sans'], fontWeight: 'bold', color: 'text-warning', letterSpacing: 0.5 },
+  Text: { fontFamily: ['sans'], fontWeight: 'regular', fontSize: 14, lineHeight: 22, letterSpacing: 0.1 },
+  Heading: { fontFamily: ['sans'], fontWeight: 'bold', color: 'text-primary', letterSpacing: 0.2 },
   UserMessage: {
-    backgroundColor: 'surface-1',
-    borderColor: 'border-accent',
-    borderWidth: 2,
-    radius: 0,
-    padding: 10,
+    backgroundColor: 'surface-2',
+    borderWidth: 0,
+    radius: 14,
+    padding: 12,
   },
-  // Tool calls look like a chat window's status line: green on a dark box with a hard edge
+  // Tool calls sit in a slightly lighter box with muted text, so they stay out of the way of the reply
   ToolUse: {
-    color: 'text-success',
+    color: 'text-secondary',
     fontFamily: ['sans'],
     backgroundColor: 'surface-1',
-    borderColor: 'border',
-    borderWidth: 1,
-    radius: 0,
+    borderWidth: 0,
+    radius: 10,
   },
 }
 
@@ -74,7 +73,7 @@ const FULL = { ...PLAIN, style: STYLE, overrideColorScheme: 'dark' as const }
 
 // A flying saucer with a dome and blinking lights: the truth is out there, and it has a tractor beam.
 function saucer(cx: number, cy: number, s: number): string {
-  const lights = ['#ff2a6d', '#ffd300', '#39ff14', '#00e5ff']
+  const lights = ['#F16082', '#F4E23D', '#34D399', '#B8B3A7']
   let dots = ''
 
   for (let i = 0; i < lights.length; i++) {
@@ -82,9 +81,9 @@ function saucer(cx: number, cy: number, s: number): string {
   }
 
   return (
-    `<polygon fill="#00e5ff" fill-opacity="0.25" points="${cx - 10 * s},${cy + 12 * s} ${cx + 10 * s},${cy + 12 * s} ${cx + 40 * s},${cy + 90 * s} ${cx - 40 * s},${cy + 90 * s}"/>` +
-    `<ellipse cx="${cx}" cy="${cy}" rx="${48 * s}" ry="${12 * s}" fill="#7c4dff" stroke="#39ff14" stroke-width="${2 * s}"/>` +
-    `<path d="M${cx - 22 * s} ${cy - 2 * s} Q${cx} ${cy - 30 * s} ${cx + 22 * s} ${cy - 2 * s}" fill="#00e5ff" stroke="#39ff14" stroke-width="${1.5 * s}"/>` +
+    `<polygon fill="#F3EFE4" fill-opacity="0.1" points="${cx - 10 * s},${cy + 12 * s} ${cx + 10 * s},${cy + 12 * s} ${cx + 40 * s},${cy + 90 * s} ${cx - 40 * s},${cy + 90 * s}"/>` +
+    `<ellipse cx="${cx}" cy="${cy}" rx="${48 * s}" ry="${12 * s}" fill="#9685E0"/>` +
+    `<path d="M${cx - 22 * s} ${cy - 2 * s} Q${cx} ${cy - 30 * s} ${cx + 22 * s} ${cy - 2 * s}" fill="#B8B3A7"/>` +
     dots
   )
 }
@@ -94,16 +93,16 @@ function saucer(cx: number, cy: number, s: number): string {
 function alien(cx: number, cy: number, s: number, tilt: number): string {
   const p = (x: number, y: number) => `${(cx + x * s).toFixed(1)},${(cy + y * s).toFixed(1)}`
   const eye = (side: 1 | -1) =>
-    `<ellipse cx="${(cx + side * 17 * s).toFixed(1)}" cy="${(cy + 2 * s).toFixed(1)}" rx="${(15 * s).toFixed(1)}" ry="${(8 * s).toFixed(1)}" fill="#0d0221" transform="rotate(${side * 32} ${(cx + side * 17 * s).toFixed(1)} ${(cy + 2 * s).toFixed(1)})"/>` +
-    `<circle cx="${(cx + side * 13 * s).toFixed(1)}" cy="${(cy - 1 * s).toFixed(1)}" r="${(2.5 * s).toFixed(1)}" fill="#ffffff"/>`
+    `<ellipse cx="${(cx + side * 17 * s).toFixed(1)}" cy="${(cy + 2 * s).toFixed(1)}" rx="${(15 * s).toFixed(1)}" ry="${(8 * s).toFixed(1)}" fill="#161513" transform="rotate(${side * 32} ${(cx + side * 17 * s).toFixed(1)} ${(cy + 2 * s).toFixed(1)})"/>` +
+    `<circle cx="${(cx + side * 13 * s).toFixed(1)}" cy="${(cy - 1 * s).toFixed(1)}" r="${(2.5 * s).toFixed(1)}" fill="#F3EFE4"/>`
 
   return (
     `<g transform="rotate(${tilt} ${cx} ${cy})">` +
-    `<path d="M${p(0, -52)} C${p(50, -52)} ${p(52, 4)} ${p(22, 36)} Q${p(0, 58)} ${p(-22, 36)} C${p(-52, 4)} ${p(-50, -52)} ${p(0, -52)} Z" fill="#39ff14" stroke="#ff2fb3" stroke-width="${(4 * s).toFixed(1)}"/>` +
-    `<ellipse cx="${(cx - 16 * s).toFixed(1)}" cy="${(cy - 32 * s).toFixed(1)}" rx="${(10 * s).toFixed(1)}" ry="${(5 * s).toFixed(1)}" fill="#ffffff" fill-opacity="0.5"/>` +
+    `<path d="M${p(0, -52)} C${p(50, -52)} ${p(52, 4)} ${p(22, 36)} Q${p(0, 58)} ${p(-22, 36)} C${p(-52, 4)} ${p(-50, -52)} ${p(0, -52)} Z" fill="#34D399"/>` +
+    `<ellipse cx="${(cx - 16 * s).toFixed(1)}" cy="${(cy - 32 * s).toFixed(1)}" rx="${(10 * s).toFixed(1)}" ry="${(5 * s).toFixed(1)}" fill="#F3EFE4" fill-opacity="0.3"/>` +
     eye(-1) +
     eye(1) +
-    `<path d="M${p(-5, 32)} Q${p(0, 35)} ${p(5, 32)}" fill="none" stroke="#0a7d1f" stroke-width="${(2 * s).toFixed(1)}"/>` +
+    `<path d="M${p(-5, 32)} Q${p(0, 35)} ${p(5, 32)}" fill="none" stroke="#161513" stroke-width="${(2 * s).toFixed(1)}"/>` +
     `</g>`
   )
 }
@@ -121,7 +120,7 @@ function counter(cx: number, y: number, digits: string): string {
 
   for (let i = 0; i < digits.length; i++) {
     const x = left + i * w
-    out += `<rect x="${x}" y="${y + 6}" width="${w - 2}" height="22" fill="#000000" stroke="#8f7fb8"/><text class="digit" x="${x + 8}" y="${y + 23}" text-anchor="middle">${digits[i]}</text>`
+    out += `<rect x="${x}" y="${y + 6}" width="${w - 2}" height="22" fill="#2B2925"/><text class="digit" x="${x + 8}" y="${y + 23}" text-anchor="middle">${digits[i]}</text>`
   }
 
   return out
@@ -132,60 +131,50 @@ function counter(cx: number, y: number, digits: string): string {
 function xfiles(cx: number, y: number, s: number): string {
   const x0 = cx - 50 * s
   const p = (px: number, py: number) => `${(x0 + px * s).toFixed(1)},${(y + py * s).toFixed(1)}`
-  const x = [[8, 2], [30, 2], [50, 36], [70, 2], [92, 2], [62, 50], [92, 98], [70, 98], [50, 64], [30, 98], [8, 98], [38, 50]]
+  const x: [number, number][] = [[8, 2], [30, 2], [50, 36], [70, 2], [92, 2], [62, 50], [92, 98], [70, 98], [50, 64], [30, 98], [8, 98], [38, 50]]
   const mid = (y + 50 * s).toFixed(1)
 
   return (
     `<ellipse cx="${cx}" cy="${mid}" rx="${(62 * s).toFixed(1)}" ry="${(58 * s).toFixed(1)}" fill="url(#xfBeam)"/>` +
-    `<polygon points="${x.map(([px, py]) => p(px, py)).join(' ')}" fill="#161616" stroke="#6b6b6b" stroke-width="${(1.5 * s).toFixed(1)}" stroke-linejoin="round"/>` +
+    `<polygon points="${x.map(([px, py]) => p(px, py)).join(' ')}" fill="#161513" stroke="#3B3833" stroke-width="${(1.5 * s).toFixed(1)}" stroke-linejoin="round"/>` +
     `<text class="xfword" x="${(cx - 11 * s).toFixed(1)}" y="${(y + 54 * s).toFixed(1)}" text-anchor="end">T H E</text>` +
     `<text class="xfword" x="${(cx + 11 * s).toFixed(1)}" y="${(y + 54 * s).toFixed(1)}" text-anchor="start">F I L E S</text>` +
-    `<circle cx="${cx}" cy="${mid}" r="${(7 * s).toFixed(1)}" fill="#161616" stroke="#e6e6e6" stroke-width="${(1.2 * s).toFixed(1)}"/>` +
+    `<circle cx="${cx}" cy="${mid}" r="${(7 * s).toFixed(1)}" fill="#161513" stroke="#F3EFE4" stroke-width="${(1.2 * s).toFixed(1)}"/>` +
     `<text class="xfword" x="${cx}" y="${(y + 53.5 * s).toFixed(1)}" text-anchor="middle">X</text>`
   )
 }
 
-// A yin-yang in alien green and night purple, the one on every skate deck and choker in 1998.
+// A yin-yang in alien green and charcoal, the one on every skate deck and choker in 1998.
 function yinYang(cx: number, cy: number, r: number): string {
   const h = r / 2
 
   return (
-    `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#1a0b3a"/>` +
-    `<path d="M${cx} ${cy - r} A${r} ${r} 0 0 1 ${cx} ${cy + r} A${h} ${h} 0 0 1 ${cx} ${cy} A${h} ${h} 0 0 0 ${cx} ${cy - r} Z" fill="#39ff14"/>` +
-    `<circle cx="${cx}" cy="${cy - h}" r="${r / 7}" fill="#39ff14"/>` +
-    `<circle cx="${cx}" cy="${cy + h}" r="${r / 7}" fill="#1a0b3a"/>` +
-    `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#ff2fb3" stroke-width="3"/>`
+    `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#2B2925"/>` +
+    `<path d="M${cx} ${cy - r} A${r} ${r} 0 0 1 ${cx} ${cy + r} A${h} ${h} 0 0 1 ${cx} ${cy} A${h} ${h} 0 0 0 ${cx} ${cy - r} Z" fill="#34D399"/>` +
+    `<circle cx="${cx}" cy="${cy - h}" r="${r / 7}" fill="#34D399"/>` +
+    `<circle cx="${cx}" cy="${cy + h}" r="${r / 7}" fill="#2B2925"/>`
   )
 }
 
-// The ground is always a deep purple night with faint scanlines, dark enough that the text over it stays readable.
+// The ground is always a warm charcoal night, flat and dark enough that the text over it stays readable.
 // There is no header: everything lives in the left and right margins, so it only shows in a window wide enough to
 // have margins, and the chat in the middle stays clear. Anchored to the top left and sliced, like the panes expect.
 const BACKDROP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMinYMin slice">
 <style>
-.ground { fill: #0b0418; }
-.art { opacity: 0.8; }
+.ground { fill: #161513; }
+.art { opacity: 0.75; }
 @media (max-width: 1100px) { .art { display: none; } }
-.quote { font: 700 16px "Orbitron", "Eurostile", "OCR A Extended", "Bahnschrift", "Lucida Console", monospace; fill: #39ff14; letter-spacing: 3px; filter: url(#glow); }
-.blink { font: 900 13px "Comic Sans MS", "Comic Sans", cursive; fill: #ff2fb3; stroke: #0d0221; stroke-width: 1; paint-order: stroke; animation: blink 1s steps(1) infinite; }
-.tiny { font: 700 11px "Courier New", monospace; fill: #39ff14; stroke: #0d0221; stroke-width: 1; paint-order: stroke; }
-.xfword { font: 700 8px "Orbitron", "Eurostile", "Bahnschrift", "Lucida Console", monospace; fill: #f2f2f2; stroke: #000000; stroke-width: 2; paint-order: stroke; }
-.digit { font: 700 16px "Courier New", monospace; fill: #39ff14; }
-.ring { font: 700 11px "Times New Roman", serif; fill: #00e5ff; stroke: #0d0221; stroke-width: 2; paint-order: stroke; text-decoration: underline; }
-@keyframes blink { 50% { opacity: 0; } }
+.quote { font: 700 15px "Geist Mono", "Bahnschrift", "Lucida Console", monospace; fill: #F3EFE4; letter-spacing: 1.5px; }
+.blink { font: 600 12px "Geist Mono", "Bahnschrift", "Lucida Console", monospace; fill: #B8B3A7; letter-spacing: 1px; }
+.tiny { font: 600 11px "Geist Mono", "Courier New", monospace; fill: #9D988C; }
+.xfword { font: 700 8px "Geist Mono", "Bahnschrift", "Lucida Console", monospace; fill: #F3EFE4; stroke: #161513; stroke-width: 2; paint-order: stroke; }
+.digit { font: 700 16px "Geist Mono", "Courier New", monospace; fill: #F3EFE4; }
+.ring { font: 600 11px "Geist Mono", "Courier New", monospace; fill: #9685E0; }
 </style>
 <defs>
-<filter id="glow" x="-20%" y="-50%" width="140%" height="200%">
-<feGaussianBlur stdDeviation="2.5" result="blur"/>
-<feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
-</filter>
-<radialGradient id="xfBeam"><stop offset="0" stop-color="#f2f2f2"/><stop offset="0.55" stop-color="#b8b8b8" stop-opacity="0.85"/><stop offset="1" stop-color="#b8b8b8" stop-opacity="0"/></radialGradient>
-<pattern id="scanlines" width="4" height="4" patternUnits="userSpaceOnUse">
-<rect width="4" height="1" fill="#000000" fill-opacity="0.35"/>
-</pattern>
+<radialGradient id="xfBeam"><stop offset="0" stop-color="#F3EFE4"/><stop offset="0.55" stop-color="#B8B3A7" stop-opacity="0.85"/><stop offset="1" stop-color="#B8B3A7" stop-opacity="0"/></radialGradient>
 </defs>
 <rect class="ground" width="1600" height="900"/>
-<rect width="1600" height="900" fill="url(#scanlines)"/>
 <g class="art">
 ${words(100, 40, 'blink', ['~*~ WeLcOmE 2 My PaGe ~*~'])}
 ${alien(100, 120, 1, -8)}
