@@ -22,8 +22,18 @@ const choiceOf = (n: Nav): string =>
 const ownerOf = (repo: string): string => repo.slice(0, repo.indexOf('/'))
 const reposIn = (n: Nav): string[] => (n.owner === ALL ? n.repos : n.repos.filter(r => ownerOf(r) === n.owner))
 
+// Text from GitHub and from child processes is drawn in a terminal: drop control characters (C0, C1)
+// and bidi overrides, so a title or label cannot move the cursor, recolor the screen or reorder what is read.
+const HIDDEN = /[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/g
+const clean = (s: string): string => s.replace(HIDDEN, ' ').trim()
+// Markdown takes tab and newline as its only control characters
+const cleanBody = (s: string): string =>
+  s.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f‪-‮⁦-⁩]/g, '')
+// Authors whose text an unattended job may read without a second press
+const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR']
+
 async function fail($: EngineInterface, ran: { exitCode: number; stderr: string }): Promise<void> {
-  await update($, nav, n => ({ ...n, error: ran.stderr.trim() || `gh exited ${ran.exitCode}` }))
+  await update($, nav, n => ({ ...n, error: clean(ran.stderr) || `gh exited ${ran.exitCode}` }))
 }
 
 // Every repository the account can reach: its own, its organizations', and ones it collaborates on.
@@ -54,7 +64,7 @@ function searchArgv(n: Nav): string[] {
     ...scope.flatMap(r => ['--repo', r]),
     ...flags,
     '--sort', n.sort, '--limit', String(n.limit),
-    '--json', `number,title,repository,url,updatedAt,createdAt,state,author,assignees,labels,commentsCount,body${pr ? ',isDraft' : ''}`,
+    '--json', `number,title,repository,url,updatedAt,createdAt,state,author,authorAssociation,assignees,labels,commentsCount,body${pr ? ',isDraft' : ''}`,
     ...(words.length ? ['--', ...words] : []),
   ]
 }
@@ -66,18 +76,18 @@ async function fetchItems($: EngineInterface): Promise<void> {
   if (ran.exitCode !== 0) return fail($, ran)
   type Row = {
     number: number; title: string; url: string; updatedAt: string; createdAt: string; state: string; isDraft?: boolean
-    author?: { login?: string }; assignees?: { login: string }[]; labels?: { name: string }[]
+    author?: { login?: string }; authorAssociation?: string; assignees?: { login: string }[]; labels?: { name: string }[]
     commentsCount?: number; body?: string; repository: { nameWithOwner: string }
   }
   const items: Item[] = (JSON.parse(ran.stdout) as Row[]).map(r => ({
-    number: r.number, title: r.title, url: r.url, updatedAt: r.updatedAt, createdAt: r.createdAt,
-    repo: r.repository.nameWithOwner, state: r.state, isDraft: r.isDraft === true,
-    author: r.author?.login || 'unknown',
-    assignees: (r.assignees ?? []).map(a => a.login),
-    labels: (r.labels ?? []).map(l => l.name),
+    number: r.number, title: clean(r.title), url: r.url, updatedAt: r.updatedAt, createdAt: r.createdAt,
+    repo: clean(r.repository.nameWithOwner), state: clean(r.state), isDraft: r.isDraft === true,
+    author: clean(r.author?.login ?? '') || 'unknown',
+    trusted: TRUSTED.includes(r.authorAssociation ?? ''),
+    assignees: (r.assignees ?? []).map(a => clean(a.login)),
+    labels: (r.labels ?? []).map(l => clean(l.name)),
     comments: r.commentsCount ?? 0,
-    // Markdown takes tab and newline as its only control characters; a long body is cut to keep state small
-    body: (r.body ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').slice(0, 20_000),
+    body: cleanBody(r.body ?? '').slice(0, 20_000), // a long body is cut to keep state small
   }))
   // A slow answer for a choice the person has since changed is dropped
   await update($, nav, n =>
@@ -97,7 +107,7 @@ async function choose($: EngineInterface, pick: Partial<Choice>): Promise<void> 
     if (m.kind === 'issue' && (m.state === 'merged' || m.state === 'draft')) m.state = 'open'
     if (m.kind === 'issue' && m.who === 'review') m.who = 'anyone'
     if (pick.limit !== undefined) return m // Show more: keep the rows on screen while the next page loads
-    return { ...m, limit: PAGE, items: [], open: undefined, fetchedAt: undefined }
+    return { ...m, limit: PAGE, items: [], open: undefined, confirm: undefined, fetchedAt: undefined }
   })
   await fetchItems($)
 }
@@ -105,7 +115,13 @@ async function choose($: EngineInterface, pick: Partial<Choice>): Promise<void> 
 // Hands one item to the big-next-job skill through the bundled launcher: repo, kind and number, never its text.
 async function launch($: EngineInterface, item: Item, kind: Kind): Promise<void> {
   const id = `${item.repo}#${item.number}`
-  const say = (text: string) => update($, nav, n => ({ ...n, launched: { ...n.launched, [id]: text } }))
+  const say = (text: string) => update($, nav, n => ({ ...n, launched: { ...n.launched, [id]: clean(text) } }))
+  // The job reads the item unattended. Text from someone outside the repository takes a second, deliberate press.
+  if (!item.trusted && (await read($, nav)).confirm !== id) {
+    await update($, nav, n => ({ ...n, confirm: id }))
+    return void (await say(`Not started: ${item.author} is not a collaborator on ${item.repo}, and the job would act on their text unattended. Press Task again to start anyway.`))
+  }
+  await update($, nav, n => ({ ...n, confirm: undefined }))
   await say('Starting')
   try {
     const ran = await $.process.run(

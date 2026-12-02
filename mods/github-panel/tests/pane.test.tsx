@@ -26,6 +26,7 @@ const row = (repo: string, number: number, title: string, more: Record<string, u
   createdAt: '2026-11-02T10:00:00Z',
   state: 'open',
   author: { login: 'octocat' },
+  authorAssociation: 'OWNER',
   assignees: [{ login: 'hubot' }],
   labels: [{ name: 'bug' }],
   commentsCount: 3,
@@ -46,9 +47,10 @@ const answer = (argv: string[]) => {
   if (argv[0] === 'gh' && argv[2] === 'prs') return ok(JSON.stringify([row('acme/web', 7, 'Bump the router', { isDraft: false })]))
   if (argv[0] === 'gh' && argv.filter(a => a === '--repo').length === 1 && argv.includes('zed/solo')) {
     const limit = Number(argv[argv.indexOf('--limit') + 1])
-    return ok(JSON.stringify(Array.from({ length: limit }, (_, i) => row('zed/solo', i + 1, `Solo ${i + 1}`))))
+    return ok(JSON.stringify(Array.from({ length: limit }, (_, i) => row('zed/solo', i + 1, `Solo ${i + 1}`, { author: { login: 'stranger' }, authorAssociation: 'NONE' }))))
   }
-  if (argv[0] === 'gh') return ok(JSON.stringify([row('acme/api', 60, 'Verify iOS build on a Mac')]))
+  // a title carrying a terminal escape and a bidi override, as anyone can file on a public repository
+  if (argv[0] === 'gh') return ok(JSON.stringify([row('acme/api', 60, 'Verify iOS build\u001b[2J on a Mac\u202e')]))
   return ok('{"ok": true, "checkout": "/work/web", "attach": "tmux -L gh-task attach -t task-acme-web-pr-7"}\n')
 }
 
@@ -145,6 +147,8 @@ describe('github-panel', () => {
     await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
     await settle(() => searches().length === 1)
     let pane = await mount()
+    // Control and bidi-override characters in GitHub text never reach the drawing
+    expect((await pane.find({ type: 'Link', text: /#60 Verify iOS build/ }))?.text).not.toMatch(/[\u0000-\u001f\u202e]/)
     // one act on the pane, then the gh search it caused
     const after = async (act: () => Promise<unknown>) => {
       const before = searches().length
@@ -212,5 +216,19 @@ describe('github-panel', () => {
     expect(await pane.find({ type: 'Link', text: /#30 Solo 30/ })).toBeDefined()
     argv = await after(() => pane.press({ key: 'more' }))
     expect(pair(argv, '--limit')).toBe('60')
+
+    // An outside author's item takes two presses: the job would act on their text unattended
+    const launches = () => calls.filter(c => c.some(a => a.endsWith('/scripts/task-launch')))
+    await pane.unmount()
+    pane = await mount()
+    await pane.press({ key: 'task:zed/solo#1' })
+    await settle(() => false)
+    expect(launches()).toHaveLength(0)
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Text', text: /stranger is not a collaborator on zed\/solo/ })).toBeDefined()
+    await pane.press({ key: 'task:zed/solo#1' })
+    await settle(() => launches().length === 1)
+    expect(launches()[0]!.slice(-3)).toEqual(['zed/solo', 'issue', '1'])
   })
 })
