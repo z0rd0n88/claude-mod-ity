@@ -112,14 +112,39 @@ async function choose($: EngineInterface, pick: Partial<Choice>): Promise<void> 
   await fetchItems($)
 }
 
+// Who wrote comments (and, on a pull request, reviews and review comments) without owning, belonging to or
+// collaborating on the repository. A list that cannot be read counts as an outside voice: fail closed.
+async function outsideVoices($: EngineInterface, item: Item, kind: Kind): Promise<string[]> {
+  const at = `repos/${item.repo}`
+  const lists = [`${at}/issues/${item.number}/comments`]
+  if (kind === 'pr') lists.push(`${at}/pulls/${item.number}/reviews`, `${at}/pulls/${item.number}/comments`)
+  const names: string[] = []
+  for (const list of lists) {
+    const ran = await $.process.run(
+      ['gh', 'api', list, '--paginate', '--jq', '.[] | "\\(.author_association)\\t\\(.user.login)"'],
+      { timeoutMs: 30_000 },
+    )
+    if (ran.exitCode !== 0) return ['someone whose comments could not be read']
+    for (const line of ran.stdout.split('\n').filter(Boolean)) {
+      const [association = '', login = 'unknown'] = line.split('\t')
+      if (!TRUSTED.includes(association)) names.push(clean(login))
+    }
+  }
+  return names
+}
+
 // Hands one item to the big-next-job skill through the bundled launcher: repo, kind and number, never its text.
 async function launch($: EngineInterface, item: Item, kind: Kind): Promise<void> {
   const id = `${item.repo}#${item.number}`
   const say = (text: string) => update($, nav, n => ({ ...n, launched: { ...n.launched, [id]: clean(text) } }))
-  // The job reads the item unattended. Text from someone outside the repository takes a second, deliberate press.
-  if (!item.trusted && (await read($, nav)).confirm !== id) {
-    await update($, nav, n => ({ ...n, confirm: id }))
-    return void (await say(`Not started: ${item.author} is not a collaborator on ${item.repo}, and the job would act on their text unattended. Press Task again to start anyway.`))
+  // The job reads the item unattended: its body, its comments and, on a pull request, its reviews.
+  // Text from anyone outside the repository takes a second, deliberate press.
+  if ((await read($, nav)).confirm !== id) {
+    const names = [...new Set([...(item.trusted ? [] : [item.author]), ...(await outsideVoices($, item, kind))])]
+    if (names.length > 0) {
+      await update($, nav, n => ({ ...n, confirm: id }))
+      return void (await say(`Not started: ${names.join(', ')} wrote here and ${names.length > 1 ? 'are not collaborators' : 'is not a collaborator'} on ${item.repo}. The job would act on that text unattended. Press Task again to start anyway.`))
+    }
   }
   await update($, nav, n => ({ ...n, confirm: undefined }))
   await say('Starting')
