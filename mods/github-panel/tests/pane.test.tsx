@@ -43,7 +43,9 @@ const settle = async (done: () => boolean) => {
 const searchesIn = (calls: string[][]) => calls.filter(c => c[0] === 'gh' && c[1] === 'search')
 // gh and the launcher, answered by argv
 const answer = (argv: string[]) => {
-  if (argv[0] === 'gh' && argv[1] === 'api') return ok('acme/web\nacme/api\nzed/solo\n')
+  if (argv[0] === 'gh' && argv[1] === 'api' && argv[2] === 'user/repos') return ok('acme/web\nacme/api\nzed/solo\n')
+  // comments and reviews, as association<TAB>login: an outsider commented on acme/api#60, nobody elsewhere
+  if (argv[0] === 'gh' && argv[1] === 'api') return ok(argv[2] === 'repos/acme/api/issues/60/comments' ? 'OWNER\toctocat\nNONE\tmallory\n' : '')
   if (argv[0] === 'gh' && argv[2] === 'prs') return ok(JSON.stringify([row('acme/web', 7, 'Bump the router', { isDraft: false })]))
   if (argv[0] === 'gh' && argv.filter(a => a === '--repo').length === 1 && argv.includes('zed/solo')) {
     const limit = Number(argv[argv.indexOf('--limit') + 1])
@@ -226,9 +228,23 @@ describe('github-panel', () => {
     expect(launches()).toHaveLength(0)
     await pane.unmount()
     pane = await mount()
-    expect(await pane.find({ type: 'Text', text: /stranger is not a collaborator on zed\/solo/ })).toBeDefined()
+    expect(await pane.find({ type: 'Text', text: /stranger wrote here and is not a collaborator on zed\/solo/ })).toBeDefined()
     await pane.press({ key: 'task:zed/solo#1' })
     await settle(() => launches().length === 1)
     expect(launches()[0]!.slice(-3)).toEqual(['zed/solo', 'issue', '1'])
+
+    // A collaborator's item with an outsider's comment takes two presses too
+    await after(() => pane.select({ key: 'owner', value: 'acme' }))
+    await pane.unmount()
+    pane = await mount()
+    await pane.press({ key: 'task:acme/api#60' })
+    await settle(() => false)
+    expect(launches()).toHaveLength(1)
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Text', text: /mallory wrote here and is not a collaborator on acme\/api/ })).toBeDefined()
+    await pane.press({ key: 'task:acme/api#60' })
+    await settle(() => launches().length === 2)
+    expect(launches()[1]!.slice(-3)).toEqual(['acme/api', 'issue', '60'])
   })
 })
