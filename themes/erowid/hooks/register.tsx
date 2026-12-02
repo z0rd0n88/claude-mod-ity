@@ -2,7 +2,7 @@ import type { Register, ThemeSetArgs } from 'claude-code'
 
 import { makeColors } from './make-colors.js'
 
-const SCENE = 'erowid-header'
+const SCENE = 'erowid-header-2'
 
 // Erowid has two faces. Its index pages are black with periwinkle links and gold section titles (dark here);
 // its vault pages are gray-green with navy links and lavender boxes (light here). Both share the maroon header.
