@@ -121,6 +121,11 @@ function mandala(cx: number, cy: number, r: number): string {
   return `${shapes}<circle cx="${cx}" cy="${cy}" r="${(r * 0.1).toFixed(1)}" fill="#f2c14e" stroke="#ffffff" stroke-width="0.8"/>`
 }
 
+// Desktop's toolbar covers the top of the window, so the whole header sits this many units lower, on bare ground.
+// Added to each y by hand: a <g transform> left the header where it was on Desktop.
+const HEADER_DROP = 64
+const D = HEADER_DROP
+
 const TABS = [
   { x: 104, w: 112, label: 'Plants &amp; Drugs' },
   { x: 222, w: 100, label: 'Mind &amp; Spirit' },
@@ -153,23 +158,23 @@ ${mandala(96, 620, 54)}
 ${mandala(1504, 330, 78)}
 ${mandala(1504, 620, 54)}
 </g>
-<rect width="1600" height="12" fill="#1b0f1b"/>
-<rect width="1600" height="12" fill="url(#weave)"/>
-<rect y="12" width="1600" height="1" fill="#8a7a8f"/>
-<rect y="13" width="1600" height="42" fill="#000000"/>
-${sunburst(28, 34)}
-<text x="125" y="31" fill="#9a8f9a" font-family="Arial, Helvetica, sans-serif" font-size="10" letter-spacing="3">THE VAULTS OF</text>
-<text x="124" y="53" fill="#a89fa8" font-family="Arial, Helvetica, sans-serif" font-size="26" letter-spacing="4">EROWID</text>
-<rect y="55" width="1600" height="22" fill="#321929"/>
-<rect y="55" width="1600" height="1" fill="#8a7a8f"/>
+<rect y="${D}" width="1600" height="12" fill="#1b0f1b"/>
+<rect y="${D}" width="1600" height="12" fill="url(#weave)"/>
+<rect y="${D + 12}" width="1600" height="1" fill="#8a7a8f"/>
+<rect y="${D + 13}" width="1600" height="42" fill="#000000"/>
+${sunburst(28, D + 34)}
+<text x="125" y="${D + 31}" fill="#9a8f9a" font-family="Arial, Helvetica, sans-serif" font-size="10" letter-spacing="3">THE VAULTS OF</text>
+<text x="124" y="${D + 53}" fill="#a89fa8" font-family="Arial, Helvetica, sans-serif" font-size="26" letter-spacing="4">EROWID</text>
+<rect y="${D + 55}" width="1600" height="22" fill="#321929"/>
+<rect y="${D + 55}" width="1600" height="1" fill="#8a7a8f"/>
 ${TABS.map(
   ({ x, w, label }) =>
-    `<rect class="tab" x="${x}" y="57" width="${w}" height="19"/><text class="tab-label" x="${x + 8}" y="70">${label}</text>` +
-    (label === 'Library' ? '' : `<polygon fill="#d8d0d8" points="${x + w - 16},64 ${x + w - 8},64 ${x + w - 12},69"/>`),
+    `<rect class="tab" x="${x}" y="${D + 57}" width="${w}" height="19"/><text class="tab-label" x="${x + 8}" y="${D + 70}">${label}</text>` +
+    (label === 'Library' ? '' : `<polygon fill="#d8d0d8" points="${x + w - 16},${D + 64} ${x + w - 8},${D + 64} ${x + w - 12},${D + 69}"/>`),
 ).join('\n')}
-${mandala(1380, 34, 20)}
-${mandala(1440, 34, 20)}
-${mandala(1500, 34, 20)}
+${mandala(1380, D + 34, 20)}
+${mandala(1440, D + 34, 20)}
+${mandala(1500, D + 34, 20)}
 </svg>`
 
 export const register: Register = on => {
