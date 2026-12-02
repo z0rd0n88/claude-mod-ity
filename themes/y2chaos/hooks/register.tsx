@@ -212,8 +212,8 @@ function rain(x0: number, columns: number, step = 16): string {
   for (let c = 0; c < columns; c++) {
     const x = x0 + c * step
     // Two streaks a column, so the margin is filled from top to bottom
-    const heads = [Math.floor(next() * rows), 0]
-    heads[1] = (heads[0] + Math.floor(rows / 2)) % rows
+    const first = Math.floor(next() * rows)
+    const heads = [first, (first + Math.floor(rows / 2)) % rows]
     let chars = ''
 
     for (let i = 0; i < rows; i++) {
