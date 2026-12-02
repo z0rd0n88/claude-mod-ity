@@ -156,6 +156,37 @@ function yinYang(cx: number, cy: number, r: number): string {
   )
 }
 
+// Matrix rain, drawn still (Desktop draws a backdrop Svg as a picture, so nothing here moves): columns of half-width
+// katakana and digits down the whole height of a margin, each with a bright head and a trail that fades upward, the
+// trails and heads at different heights so it reads as frozen mid-fall. A fixed seed keeps it the same on each load.
+function rain(x0: number, columns: number, step = 16): string {
+  const glyphs = 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789'
+  const rows = 57
+  const trail = 22
+  let seed = 7 + x0
+  const next = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32
+  let out = ''
+
+  for (let c = 0; c < columns; c++) {
+    const x = x0 + c * step
+    // Two streaks a column, so the margin is filled from top to bottom
+    const heads = [Math.floor(next() * rows), 0]
+    heads[1] = (heads[0] + Math.floor(rows / 2)) % rows
+    let chars = ''
+
+    for (let i = 0; i < rows; i++) {
+      const glyph = glyphs[Math.floor(next() * glyphs.length)]
+      const behind = Math.min(...heads.map(h => (h - i + rows) % rows))
+      const level = behind === 0 ? 'gh' : behind < trail ? `g${Math.min(5, Math.floor((behind / trail) * 5) + 1)}` : 'g0'
+
+      chars += `<tspan x="${x}" dy="16" class="${level}">${glyph}</tspan>`
+    }
+    out += `<text class="glyph" x="${x}" y="0" text-anchor="middle">${chars}</text>`
+  }
+
+  return out
+}
+
 // The ground is always a warm charcoal night, flat and dark enough that the text over it stays readable.
 // There is no header: everything lives in the left and right margins, so it only shows in a window wide enough to
 // have margins, and the chat in the middle stays clear. Anchored to the top left and sliced, like the panes expect.
@@ -164,6 +195,14 @@ const BACKDROP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"
 .ground { fill: #161513; }
 .art { opacity: 0.75; }
 @media (max-width: 1100px) { .art { display: none; } }
+.glyph { font: 600 14px "MS Gothic", "Yu Gothic", "Geist Mono", monospace; fill: #34D399; }
+.gh { fill: #F3EFE4; fill-opacity: 0.9; }
+.g0 { fill-opacity: 0.07; }
+.g1 { fill-opacity: 0.55; }
+.g2 { fill-opacity: 0.42; }
+.g3 { fill-opacity: 0.3; }
+.g4 { fill-opacity: 0.2; }
+.g5 { fill-opacity: 0.12; }
 .quote { font: 700 15px "Geist Mono", "Bahnschrift", "Lucida Console", monospace; fill: #F3EFE4; letter-spacing: 1.5px; }
 .blink { font: 600 12px "Geist Mono", "Bahnschrift", "Lucida Console", monospace; fill: #B8B3A7; letter-spacing: 1px; }
 .tiny { font: 600 11px "Geist Mono", "Courier New", monospace; fill: #9D988C; }
@@ -176,6 +215,8 @@ const BACKDROP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"
 </defs>
 <rect class="ground" width="1600" height="900"/>
 <g class="art">
+${rain(8, 12)}
+${rain(1400, 13)}
 ${words(100, 40, 'blink', ['~*~ WeLcOmE 2 My PaGe ~*~'])}
 ${alien(100, 120, 1, -8)}
 ${words(100, 210, 'quote', ['THE TRUTH', 'IS OUT THERE'])}
@@ -235,12 +276,8 @@ export const register: Register = on => {
       return next(e)
     }
 
-    const { Shader, Svg } = $.ui.resolve(e)
+    const { Svg } = $.ui.resolve(e)
 
-    return (
-      <Shader module="./rain.ts">
-        <Svg source={BACKDROP} alt="Y2Chaos margins: green alien heads, X-Files taglines, a hit counter and a yin-yang" />
-      </Shader>
-    )
+    return <Svg source={BACKDROP} alt="Y2Chaos margins: green alien heads, X-Files taglines, a hit counter and a yin-yang" />
   })
 }

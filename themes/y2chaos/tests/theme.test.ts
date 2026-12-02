@@ -107,16 +107,19 @@ describe('y2chaos', () => {
     expect(source).toContain('@media (max-width: 1100px) { .art { display: none; } }')
   })
 
-  test('rains down both margins with a shader, because Desktop draws the Svg as a still', async $ => {
+  test('fills both margins top to bottom with still Matrix rain', async $ => {
     const mounted = await $.ui.mount(backdrop('y2chaos', 'y2chaos-header'))
-    const shader = await mounted.find({ type: 'Shader' })
-
-    expect((shader?.props as { module: string }).module).toBe('hooks/rain.ts')
-    // The Svg is the still art under the shader, and carries no animation of its own
     const source = String(((await mounted.find({ type: 'Svg' }))?.props as { source: string }).source)
 
+    // Twelve columns left, thirteen right, each 57 rows of 16 units: the full 900-unit height
+    expect(source.match(/class="glyph"/g)).toHaveLength(25)
+    expect(source.match(/<tspan /g)).toHaveLength(25 * 57)
+    // Drawn still: Desktop shows a backdrop Svg as a picture, so no animation is promised
     expect(source).not.toContain('animate')
     expect(source).not.toContain('@keyframes')
+    // The rain sits inside the art group, so the narrow-pane rule hides it too
+    expect(source.indexOf('class="glyph"')).toBeGreaterThan(source.indexOf('<g class="art">'))
+    expect(source.length).toBeLessThan(131072)
   })
 
   test('leaves another mod’s backdrop alone', async ($, on) => {
