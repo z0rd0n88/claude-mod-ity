@@ -129,7 +129,7 @@ describe('y2chaos', () => {
     // The alien's green head path appears once a head: two now, one at the top of each margin
     expect(source.match(/fill="#34D399"\/><ellipse/g)).toHaveLength(2)
 
-    for (const name of ['napster', 'limewire', 'windows 95', 'aol']) {
+    for (const name of ['napster', 'limewire', 'windows 98', 'aol']) {
       expect(source).toContain(`>${name}</text>`)
     }
   })
