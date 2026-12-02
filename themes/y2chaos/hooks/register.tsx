@@ -157,8 +157,9 @@ function yinYang(cx: number, cy: number, r: number): string {
 }
 
 // Matrix rain: columns of half-width katakana and digits that fall at their own speeds, a bright head with a trail
-// that fades upward. A fixed seed keeps every column the same on each load. The fall itself is the CSS `fall`
-// animation, the one thing here that moves.
+// that fades upward. A fixed seed keeps every column the same on each load. The fall itself is an SMIL
+// `animateTransform`, the one thing here that moves. It is not CSS: the engine's scrub can drop the inline style a CSS
+// animation needs for its duration, which left the rain frozen.
 function rain(x0: number, columns: number, step = 16): string {
   const glyphs = 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789'
   const length = 24
@@ -178,7 +179,7 @@ function rain(x0: number, columns: number, step = 16): string {
 
       chars += `<tspan x="${x}" y="${i * 16}" fill="${head ? '#F3EFE4' : '#34D399'}" fill-opacity="${head ? 0.9 : (0.05 + 0.5 * (i / length) ** 2).toFixed(2)}">${glyph}</tspan>`
     }
-    out += `<g class="fall" style="animation-duration:${duration.toFixed(1)}s;animation-delay:${delay.toFixed(1)}s"><text class="glyph" text-anchor="middle">${chars}</text></g>`
+    out += `<g class="fall"><animateTransform attributeName="transform" type="translate" from="0 -400" to="0 1300" dur="${duration.toFixed(1)}s" begin="${delay.toFixed(1)}s" repeatCount="indefinite"/><text class="glyph" text-anchor="middle">${chars}</text></g>`
   }
 
   return out
@@ -193,9 +194,6 @@ const BACKDROP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"
 .art { opacity: 0.75; }
 @media (max-width: 1100px) { .art { display: none; } }
 .glyph { font: 600 14px "MS Gothic", "Yu Gothic", "Geist Mono", monospace; }
-.fall { animation: fall linear infinite; }
-@keyframes fall { from { transform: translateY(-400px); } to { transform: translateY(1300px); } }
-@media (prefers-reduced-motion: reduce) { .fall { animation: none; } }
 .quote { font: 700 15px "Geist Mono", "Bahnschrift", "Lucida Console", monospace; fill: #F3EFE4; letter-spacing: 1.5px; }
 .blink { font: 600 12px "Geist Mono", "Bahnschrift", "Lucida Console", monospace; fill: #B8B3A7; letter-spacing: 1px; }
 .tiny { font: 600 11px "Geist Mono", "Courier New", monospace; fill: #9D988C; }
