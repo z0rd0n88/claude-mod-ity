@@ -156,6 +156,34 @@ function yinYang(cx: number, cy: number, r: number): string {
   )
 }
 
+// Matrix rain: columns of half-width katakana and digits that fall at their own speeds, a bright head with a trail
+// that fades upward. A fixed seed keeps every column the same on each load. The fall itself is the CSS `fall`
+// animation, the one thing here that moves.
+function rain(x0: number, columns: number, step = 16): string {
+  const glyphs = 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789'
+  const length = 24
+  let seed = 7 + x0
+  const next = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32
+  let out = ''
+
+  for (let c = 0; c < columns; c++) {
+    const x = x0 + c * step
+    const duration = 7 + next() * 9
+    const delay = -next() * duration
+    let chars = ''
+
+    for (let i = 0; i < length; i++) {
+      const glyph = glyphs[Math.floor(next() * glyphs.length)]
+      const head = i === length - 1
+
+      chars += `<tspan x="${x}" y="${i * 16}" fill="${head ? '#F3EFE4' : '#34D399'}" fill-opacity="${head ? 0.9 : (0.05 + 0.5 * (i / length) ** 2).toFixed(2)}">${glyph}</tspan>`
+    }
+    out += `<g class="fall" style="animation-duration:${duration.toFixed(1)}s;animation-delay:${delay.toFixed(1)}s"><text class="glyph" text-anchor="middle">${chars}</text></g>`
+  }
+
+  return out
+}
+
 // The ground is always a warm charcoal night, flat and dark enough that the text over it stays readable.
 // There is no header: everything lives in the left and right margins, so it only shows in a window wide enough to
 // have margins, and the chat in the middle stays clear. Anchored to the top left and sliced, like the panes expect.
@@ -164,6 +192,10 @@ const BACKDROP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"
 .ground { fill: #161513; }
 .art { opacity: 0.75; }
 @media (max-width: 1100px) { .art { display: none; } }
+.glyph { font: 600 14px "MS Gothic", "Yu Gothic", "Geist Mono", monospace; }
+.fall { animation: fall linear infinite; }
+@keyframes fall { from { transform: translateY(-400px); } to { transform: translateY(1300px); } }
+@media (prefers-reduced-motion: reduce) { .fall { animation: none; } }
 .quote { font: 700 15px "Geist Mono", "Bahnschrift", "Lucida Console", monospace; fill: #F3EFE4; letter-spacing: 1.5px; }
 .blink { font: 600 12px "Geist Mono", "Bahnschrift", "Lucida Console", monospace; fill: #B8B3A7; letter-spacing: 1px; }
 .tiny { font: 600 11px "Geist Mono", "Courier New", monospace; fill: #9D988C; }
@@ -176,6 +208,8 @@ const BACKDROP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"
 </defs>
 <rect class="ground" width="1600" height="900"/>
 <g class="art">
+${rain(8, 12)}
+${rain(1400, 13)}
 ${words(100, 40, 'blink', ['~*~ WeLcOmE 2 My PaGe ~*~'])}
 ${alien(100, 120, 1, -8)}
 ${words(100, 210, 'quote', ['THE TRUTH', 'IS OUT THERE'])}
