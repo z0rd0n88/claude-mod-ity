@@ -107,6 +107,39 @@ describe('y2chaos', () => {
     expect(source).toContain('@media (max-width: 1100px) { .art { display: none; } }')
   })
 
+  test('fills both margins top to bottom with still Matrix rain', async $ => {
+    const mounted = await $.ui.mount(backdrop('y2chaos', 'y2chaos-header'))
+    const source = String(((await mounted.find({ type: 'Svg' }))?.props as { source: string }).source)
+
+    // Twelve columns left, thirteen right, each 57 rows of 16 units: the full 900-unit height
+    expect(source.match(/class="glyph"/g)).toHaveLength(25)
+    expect(source.match(/<tspan /g)).toHaveLength(25 * 57)
+    // Drawn still: Desktop shows a backdrop Svg as a picture, so no animation is promised
+    expect(source).not.toContain('animate')
+    expect(source).not.toContain('@keyframes')
+    // The rain sits inside the art group, so the narrow-pane rule hides it too
+    expect(source.indexOf('class="glyph"')).toBeGreaterThan(source.indexOf('<g class="art">'))
+    expect(source.length).toBeLessThan(131072)
+  })
+
+  test('keeps the two top alien heads and draws the early-internet icons under them, with no names written', async $ => {
+    const mounted = await $.ui.mount(backdrop('y2chaos', 'y2chaos-header'))
+    const source = String(((await mounted.find({ type: 'Svg' }))?.props as { source: string }).source)
+
+    // The alien's green head path appears once a head: two now, one at the top of each margin
+    expect(source.match(/fill="#34D399"\/><ellipse/g)).toHaveLength(2)
+
+    // We know who they are: no caption under an icon
+    for (const name of ['napster', 'limewire', 'windows 98', 'aol', 'operation neptune']) {
+      expect(source).not.toContain(`>${name}</text>`)
+    }
+
+    // The butler and the submarine are traced vector shapes: a backdrop may not embed a picture or fetch one
+    expect(source).not.toContain('<image')
+    expect(source).not.toContain('data:')
+    expect(source.length).toBeLessThan(131072)
+  })
+
   test('leaves another mod’s backdrop alone', async ($, on) => {
     on('ui.render', () => ({ type: 'Text', props: {}, children: ['another mod'] }))
 
