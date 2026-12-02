@@ -134,6 +134,85 @@ const TABS = [
   { x: 548, w: 76, label: 'Library' },
 ]
 
+// A kaleidoscope drawn as shapes: a ring of white petals each holding a colored square, a pale inner ring and a dark eye.
+function kaleidoscope(cx: number, cy: number, r: number): string {
+  const squares = ['#4f9aa0', '#8a9a3c', '#a03a5a', '#5b4fa0', '#8b5a2b', '#4f8a4a']
+  const at = (angle: number, distance: number): [string, string] => [
+    (cx + Math.cos(angle) * distance).toFixed(1),
+    (cy + Math.sin(angle) * distance).toFixed(1),
+  ]
+  const turn = (angle: number) => ((angle * 180) / Math.PI - 90).toFixed(1)
+  let shapes = `<circle cx="${cx}" cy="${cy}" r="${(r * 0.98).toFixed(1)}" fill="#0b0b0e"/>`
+
+  for (let i = 0; i < 12; i++) {
+    const angle = (i / 12) * 2 * Math.PI
+    const [sx, sy] = at(angle + Math.PI / 12, r * 0.93)
+    const [px, py] = at(angle, r * 0.76)
+    const [qx, qy] = at(angle, r * 0.72)
+
+    shapes += `<circle cx="${sx}" cy="${sy}" r="${(r * 0.06).toFixed(1)}" fill="#5a5a62"/>`
+    shapes += `<ellipse rx="${(r * 0.17).toFixed(1)}" ry="${(r * 0.2).toFixed(1)}" fill="#e6e6e6" stroke="#8a8a92" stroke-width="0.6" transform="translate(${px} ${py}) rotate(${turn(angle)})"/>`
+    shapes += `<rect x="${(-r * 0.07).toFixed(1)}" y="${(-r * 0.07).toFixed(1)}" width="${(r * 0.14).toFixed(1)}" height="${(r * 0.14).toFixed(1)}" fill="${squares[i % squares.length]}" transform="translate(${qx} ${qy}) rotate(${(i * 30 + 45) % 90})"/>`
+  }
+  for (let i = 0; i < 12; i++) {
+    const [x, y] = at((i / 12) * 2 * Math.PI, r * 0.45)
+
+    shapes += `<ellipse rx="${(r * 0.09).toFixed(1)}" ry="${(r * 0.17).toFixed(1)}" fill="#cfeef3" fill-opacity="0.8" transform="translate(${x} ${y}) rotate(${turn((i / 12) * 2 * Math.PI)})"/>`
+  }
+  shapes += `<circle cx="${cx}" cy="${cy}" r="${(r * 0.26).toFixed(1)}" fill="#0b0b0e" stroke="#e6e6e6" stroke-width="1.2"/>`
+  shapes += `<circle cx="${cx}" cy="${cy}" r="${(r * 0.1).toFixed(1)}" fill="#e6e6e6"/><circle cx="${cx}" cy="${cy}" r="${(r * 0.04).toFixed(1)}" fill="#c0392b"/>`
+
+  return shapes
+}
+
+// A black plate with a kaleidoscope over a quote and who said it, in the margin beside the chat.
+function quoteCard(plateX: number, anchor: 'start' | 'end', lines: string[], author: string): string {
+  const top = 222
+  const plateW = 136
+  const textX = anchor === 'start' ? plateX + 6 : plateX + plateW - 6
+  const textTop = top + 150
+  const body = lines
+    .map((line, i) => `<text class="quote" x="${textX}" y="${textTop + i * 12}" text-anchor="${anchor}">${line}</text>`)
+    .join('\n')
+  const by = `<text class="quote-by" x="${textX}" y="${textTop + lines.length * 12 + 10}" text-anchor="${anchor}">${author}</text>`
+  const height = textTop + lines.length * 12 + 22 - top
+
+  return `<rect x="${plateX}" y="${top}" width="${plateW}" height="${height}" rx="4" fill="#000000"/>\n${kaleidoscope(plateX + plateW / 2, top + 70, 60)}\n${body}\n${by}`
+}
+
+// The black band is tall enough for the "Psychoactive Plants and Drugs" table, so the tab row sits below it.
+const BAND = 99
+const TAB_TOP = 13 + BAND
+
+const SUBSTANCES = [
+  ['ALCOHOL', 'AYAHUASCA', 'CACTI', 'CAFFEINE', 'CANNABIS', 'COCAINE'],
+  ['D M T', 'D X M', 'G H B', 'KETAMINE', 'KRATOM', 'L S D'],
+  ['MDMA (MOLLY)', 'MDPV', 'MESCALINE', 'METH', 'MUSHROOMS', 'OPIATES'],
+  ['PEYOTE', 'SALVIA D.', 'ZOLPIDEM', '25I-NBOMe', '2C-B', 'MORE ...'],
+]
+
+// The site's substance table: a serif title over a grid of lavender names, centered on cx with its grid top at y `top`.
+function substanceTable(cx: number, top: number): string {
+  const cellW = 96
+  const cellH = 17
+  const cols = 6
+  const left = cx - (cellW * cols) / 2
+  const title = `<text x="${cx}" y="${top - 8}" text-anchor="middle" fill="#d8d0d8" font-family="Georgia, 'Times New Roman', serif" font-size="15">Psychoactive Plants and Drugs</text>`
+  const cells = SUBSTANCES.map((row, r) =>
+    row
+      .map((label, c) => {
+        const x = left + c * cellW
+        const y = top + r * cellH
+
+        return `<rect class="cell" x="${x}" y="${y}" width="${cellW}" height="${cellH}"/><text class="cell-label" x="${x + cellW / 2}" y="${y + 12}" text-anchor="middle">${label}</text>`
+      })
+      .join('\n'),
+  ).join('\n')
+  const frame = `<rect x="${left - 1}" y="${top - 1}" width="${cellW * cols + 2}" height="${cellH * SUBSTANCES.length + 2}" fill="none" stroke="#9a8fb5" stroke-width="2"/>`
+
+  return `${title}\n${cells}\n${frame}`
+}
+
 // The ground reads the app's mode: gray-green by day, black by night. The header strip is the same in both.
 // Anchored to the top left and sliced, so a narrow pane crops the right and the sun, name and first tabs stay in view.
 // The margin art sits at the far left and right, so it only shows in a window wide enough to have margins.
@@ -143,8 +222,14 @@ const BACKDROP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"
 @media (prefers-color-scheme: dark) { .ground { fill: #000000; } }
 .tab { fill: #4b3a48; stroke: #9a8a99; stroke-width: 1; }
 .tab-label { fill: #d8d0d8; font: 700 11px Arial, Helvetica, sans-serif; }
+.cell { fill: #000000; stroke: #9a8fb5; stroke-width: 1; }
+.cell-label { fill: #a5a5f5; font: 700 9px Arial, Helvetica, sans-serif; }
 .art { opacity: 0.4; }
 @media (max-width: 1100px) { .art { display: none; } }
+.card { opacity: 0.9; }
+@media (max-width: 1100px) { .card { display: none; } }
+.quote { fill: #c4c4c4; font: italic 700 8.5px Arial, Helvetica, sans-serif; }
+.quote-by { fill: #d6d6d6; font: 700 9.5px Arial, Helvetica, sans-serif; }
 </style>
 <defs>
 <pattern id="weave" width="8" height="6" patternUnits="userSpaceOnUse">
@@ -153,24 +238,27 @@ const BACKDROP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"
 </defs>
 <rect class="ground" width="1600" height="900"/>
 <g class="art">
-${mandala(96, 330, 78)}
 ${mandala(96, 620, 54)}
-${mandala(1504, 330, 78)}
 ${mandala(1504, 620, 54)}
+</g>
+<g class="card">
+${quoteCard(10, 'start', ['To truly find God, truth', 'needs to be found', 'independently from the', 'opinions of others. The', 'truth has to be found in', 'our hearts.'], '--A.H.Almaas')}
+${quoteCard(1456, 'end', ["I want to know God's", 'thoughts... all the rest', 'are details.'], '--Albert Einstein')}
 </g>
 <rect y="${D}" width="1600" height="12" fill="#1b0f1b"/>
 <rect y="${D}" width="1600" height="12" fill="url(#weave)"/>
 <rect y="${D + 12}" width="1600" height="1" fill="#8a7a8f"/>
-<rect y="${D + 13}" width="1600" height="42" fill="#000000"/>
+<rect y="${D + 13}" width="1600" height="${BAND}" fill="#000000"/>
 ${sunburst(28, D + 34)}
+${substanceTable(800, D + 36)}
 <text x="125" y="${D + 31}" fill="#9a8f9a" font-family="Arial, Helvetica, sans-serif" font-size="10" letter-spacing="3">THE VAULTS OF</text>
 <text x="124" y="${D + 53}" fill="#a89fa8" font-family="Arial, Helvetica, sans-serif" font-size="26" letter-spacing="4">EROWID</text>
-<rect y="${D + 55}" width="1600" height="22" fill="#321929"/>
-<rect y="${D + 55}" width="1600" height="1" fill="#8a7a8f"/>
+<rect y="${D + TAB_TOP}" width="1600" height="22" fill="#321929"/>
+<rect y="${D + TAB_TOP}" width="1600" height="1" fill="#8a7a8f"/>
 ${TABS.map(
   ({ x, w, label }) =>
-    `<rect class="tab" x="${x}" y="${D + 57}" width="${w}" height="19"/><text class="tab-label" x="${x + 8}" y="${D + 70}">${label}</text>` +
-    (label === 'Library' ? '' : `<polygon fill="#d8d0d8" points="${x + w - 16},${D + 64} ${x + w - 8},${D + 64} ${x + w - 12},${D + 69}"/>`),
+    `<rect class="tab" x="${x}" y="${D + TAB_TOP + 2}" width="${w}" height="19"/><text class="tab-label" x="${x + 8}" y="${D + TAB_TOP + 15}">${label}</text>` +
+    (label === 'Library' ? '' : `<polygon fill="#d8d0d8" points="${x + w - 16},${D + TAB_TOP + 9} ${x + w - 8},${D + TAB_TOP + 9} ${x + w - 12},${D + TAB_TOP + 14}"/>`),
 ).join('\n')}
 ${mandala(1380, D + 34, 20)}
 ${mandala(1440, D + 34, 20)}

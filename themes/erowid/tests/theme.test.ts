@@ -93,11 +93,41 @@ describe('erowid', () => {
     const mounted = await $.ui.mount(backdrop('erowid', 'erowid-header'))
     const source = String(((await mounted.find({ type: 'Svg' }))?.props as { source: string }).source)
 
-    // Each y carries the drop itself: Desktop did not move a header wrapped in a <g transform>.
+    // Each y carries the drop itself, with no wrapping group.
     expect(source).not.toContain('translate(0 64)')
     expect(source).toContain('<rect y="64" width="1600" height="12" fill="#1b0f1b"/>')
     expect(source).toContain('y="95" fill="#9a8f9a"')
-    expect(source).toContain('<rect class="tab" x="104" y="121"')
+    // The tab row sits under the tall band: 64 drop + 13 + 99 band + 2.
+    expect(source).toContain('<rect class="tab" x="104" y="178"')
+  })
+
+  test('draws the Psychoactive Plants and Drugs table in the middle of the banner', async $ => {
+    const mounted = await $.ui.mount(backdrop('erowid', 'erowid-header'))
+    const source = String(((await mounted.find({ type: 'Svg' }))?.props as { source: string }).source)
+
+    // The title is centered on the 1600-unit banner, above a grid of 6 columns by 4 rows.
+    expect(source).toContain('<text x="800" y="92" text-anchor="middle"')
+    expect(source).toContain('Psychoactive Plants and Drugs')
+    expect(source.match(/<rect class="cell"/g)).toHaveLength(24)
+
+    for (const name of ['ALCOHOL', 'D M T', 'MDMA (MOLLY)', '25I-NBOMe', 'MORE ...']) {
+      expect(source).toContain(`>${name}</text>`)
+    }
+  })
+
+  test('draws a quote card in each side margin, hidden when the pane is narrow', async $ => {
+    const mounted = await $.ui.mount(backdrop('erowid', 'erowid-header'))
+    const source = String(((await mounted.find({ type: 'Svg' }))?.props as { source: string }).source)
+
+    expect(source).toContain('<g class="card">')
+    expect(source).toContain('@media (max-width: 1100px) { .card { display: none; } }')
+    expect(source).toContain('>To truly find God, truth</text>')
+    expect(source).toContain('>--A.H.Almaas</text>')
+    expect(source).toContain('>thoughts... all the rest</text>')
+    expect(source).toContain('>--Albert Einstein</text>')
+    // One plate per card, left of the chat and right of it
+    expect(source).toContain('<rect x="10" y="222"')
+    expect(source).toContain('<rect x="1456" y="222"')
   })
 
   test('keeps the banner in view in a narrow pane and draws the margin art only when there is room', async $ => {
