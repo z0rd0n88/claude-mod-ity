@@ -129,9 +129,14 @@ describe('y2chaos', () => {
     // The alien's green head path appears once a head: two now, one at the top of each margin
     expect(source.match(/fill="#34D399"\/><ellipse/g)).toHaveLength(2)
 
-    for (const name of ['napster', 'limewire', 'windows 98', 'aol']) {
+    for (const name of ['napster', 'limewire', 'windows 98', 'operation neptune']) {
       expect(source).toContain(`>${name}</text>`)
     }
+
+    // The butler and the submarine are traced vector shapes: a backdrop may not embed a picture or fetch one
+    expect(source).not.toContain('<image')
+    expect(source).not.toContain('data:')
+    expect(source.length).toBeLessThan(131072)
   })
 
   test('leaves another mod’s backdrop alone', async ($, on) => {
