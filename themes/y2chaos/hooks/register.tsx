@@ -127,21 +127,22 @@ function counter(cx: number, y: number, digits: string): string {
   return out
 }
 
-// A pixel smiley, the kind a web page put up when a GIF wouldn't load.
-function pixelFace(x: number, y: number, p: number): string {
-  const px = (col: number, row: number, fill: string) =>
-    `<rect x="${x + col * p}" y="${y + row * p}" width="${p}" height="${p}" fill="${fill}"/>`
-  let out = ''
+// The X-Files logo, in the grayscale of the title card: a dark X standing in a pool of white light with the spaced
+// "THE (X) FILES" wordmark across its middle. Plain polygons and text, so it needs no image file.
+function xfiles(cx: number, y: number, s: number): string {
+  const x0 = cx - 50 * s
+  const p = (px: number, py: number) => `${(x0 + px * s).toFixed(1)},${(y + py * s).toFixed(1)}`
+  const x = [[8, 2], [30, 2], [50, 36], [70, 2], [92, 2], [62, 50], [92, 98], [70, 98], [50, 64], [30, 98], [8, 98], [38, 50]]
+  const mid = (y + 50 * s).toFixed(1)
 
-  for (let row = 0; row < 6; row++) {
-    for (let col = 0; col < 6; col++) {
-      if ((row === 0 || row === 5) && (col === 0 || col === 5)) continue
-      out += px(col, row, '#ffd300')
-    }
-  }
-  out += px(1, 2, '#0d0221') + px(4, 2, '#0d0221') + px(1, 4, '#0d0221') + px(2, 4, '#0d0221') + px(3, 4, '#0d0221') + px(4, 4, '#0d0221')
-
-  return out
+  return (
+    `<ellipse cx="${cx}" cy="${mid}" rx="${(62 * s).toFixed(1)}" ry="${(58 * s).toFixed(1)}" fill="url(#xfBeam)"/>` +
+    `<polygon points="${x.map(([px, py]) => p(px, py)).join(' ')}" fill="#161616" stroke="#6b6b6b" stroke-width="${(1.5 * s).toFixed(1)}" stroke-linejoin="round"/>` +
+    `<text class="xfword" x="${(cx - 11 * s).toFixed(1)}" y="${(y + 54 * s).toFixed(1)}" text-anchor="end">T H E</text>` +
+    `<text class="xfword" x="${(cx + 11 * s).toFixed(1)}" y="${(y + 54 * s).toFixed(1)}" text-anchor="start">F I L E S</text>` +
+    `<circle cx="${cx}" cy="${mid}" r="${(7 * s).toFixed(1)}" fill="#161616" stroke="#e6e6e6" stroke-width="${(1.2 * s).toFixed(1)}"/>` +
+    `<text class="xfword" x="${cx}" y="${(y + 53.5 * s).toFixed(1)}" text-anchor="middle">X</text>`
+  )
 }
 
 // A yin-yang in alien green and night purple, the one on every skate deck and choker in 1998.
@@ -168,6 +169,7 @@ const BACKDROP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"
 .quote { font: 700 16px "Orbitron", "Eurostile", "OCR A Extended", "Bahnschrift", "Lucida Console", monospace; fill: #39ff14; letter-spacing: 3px; filter: url(#glow); }
 .blink { font: 900 13px "Comic Sans MS", "Comic Sans", cursive; fill: #ff2fb3; stroke: #0d0221; stroke-width: 1; paint-order: stroke; animation: blink 1s steps(1) infinite; }
 .tiny { font: 700 11px "Courier New", monospace; fill: #39ff14; stroke: #0d0221; stroke-width: 1; paint-order: stroke; }
+.xfword { font: 700 8px "Orbitron", "Eurostile", "Bahnschrift", "Lucida Console", monospace; fill: #f2f2f2; stroke: #000000; stroke-width: 2; paint-order: stroke; }
 .digit { font: 700 16px "Courier New", monospace; fill: #39ff14; }
 .ring { font: 700 11px "Times New Roman", serif; fill: #00e5ff; stroke: #0d0221; stroke-width: 2; paint-order: stroke; text-decoration: underline; }
 @keyframes blink { 50% { opacity: 0; } }
@@ -177,6 +179,7 @@ const BACKDROP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"
 <feGaussianBlur stdDeviation="2.5" result="blur"/>
 <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
 </filter>
+<radialGradient id="xfBeam"><stop offset="0" stop-color="#f2f2f2"/><stop offset="0.55" stop-color="#b8b8b8" stop-opacity="0.85"/><stop offset="1" stop-color="#b8b8b8" stop-opacity="0"/></radialGradient>
 <pattern id="scanlines" width="4" height="4" patternUnits="userSpaceOnUse">
 <rect width="4" height="1" fill="#000000" fill-opacity="0.35"/>
 </pattern>
@@ -198,7 +201,7 @@ ${words(100, 840, 'tiny', ['(c) 1998 ~*~ no flames plz'])}
 ${words(1500, 40, 'blink', ['!!! Y2K IS COMING !!!'])}
 ${alien(1500, 120, 1, 9)}
 ${words(1500, 210, 'quote', ['TRUST', 'NO ONE'])}
-${pixelFace(1464, 260, 12)}
+${xfiles(1500, 252, 1.1)}
 ${alien(1500, 410, 0.8, -10)}
 ${words(1500, 480, 'quote', ['DENY', 'EVERYTHING'])}
 ${words(1500, 540, 'ring', ['&lt;&lt; prev | X-PHILE WEBRING | next &gt;&gt;'], 18)}
