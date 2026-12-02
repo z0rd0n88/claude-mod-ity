@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Stand-in for `claude` in tests/run.sh: records where it ran and its argv, then idles like a session would.
+{ pwd; printf '%s\n' "$#" "$@"; env | grep -c '^CLAUDE' ; } > "$FAKE_OUT"
+sleep "${FAKE_SLEEP:-20}"

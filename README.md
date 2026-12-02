@@ -68,9 +68,17 @@ This mod was called `band-divider`. Its `pattern` setting, which allowed several
 
 ## github-panel
 
-Shows the GitHub issues assigned to you in a pane beside the chat, inside the terminal or Claude Desktop. A `𝔊ℌ` mark sits in the prompt footer, beside the model name on Desktop, and toggles the pane on click. `/github` toggles it too.
+A GitHub navigator in a pane beside the chat, inside the terminal or Claude Desktop: issues and pull requests across every repository your account can reach. A `𝔊ℌ` mark sits in the prompt footer, beside the model name on Desktop, and toggles the pane on click. `/github` toggles it too.
 
-The pane lists your open issues, newest first, each a link to GitHub, with a Refresh button. Data comes from the GitHub CLI: `gh search issues --assignee @me --state open`. `gh` must be installed and logged in (`gh auth status`).
+The pane has dropdowns for owner, repository, issues or pull requests, state, who is involved (assigned to me, created by me, mentions me, review requested from me) and sort order, plus a label field and a search field that take effect on Enter. Each row links to GitHub. **Details** shows the description as markdown with its author, dates, assignees and labels. **Show more** loads the next 30.
+
+Data comes from the GitHub CLI: `gh api user/repos` for the repository list and `gh search issues` or `gh search prs` for the rows. `gh` must be installed and logged in (`gh auth status`).
+
+### The Task button
+
+**Task** on an open item starts an unattended job on it. It runs the bundled `scripts/task-launch` with the repository, `issue` or `pr`, and the number. The item's text never goes on a command line. The script finds the repository's local clone (up to three folders below your home folder), then starts a Claude Code session there in tmux that is told to run the [`big-next-job`](https://github.com/z0rd0n88/my-skills) skill in Run mode on the item's URL. The pane shows the `tmux` command to watch it.
+
+It needs `python3`, `tmux`, `git` and the `big-next-job` skill, and it passes no extra flags to `claude`, so the session uses your default permission mode. One press starts the job. A second press on the same item is refused while its session is still open. Two clones of one repository are refused until you pin one in `~/.config/gh-task-launch/checkouts.tsv` (`owner/repo<TAB>/abs/path`). The script's own tests: `mods/github-panel/scripts/tests/run.sh`.
 
 Install, at the Claude Code prompt:
 
@@ -84,7 +92,7 @@ Or load it from a clone, in the `env` block of `~/.claude/settings.json`:
 "CLAUDE_CODE_PLUGIN_DIRS": "/path/to/claude-mod-ity/mods/github-panel"
 ```
 
-The footer slot is the session-mode labels (`focus`, `memory paused`); the mod draws the mark first and keeps those labels after it. That slot draws no images on Desktop (an SVG comes out as an empty frame), so the mark is a glyph, not GitHub's favicon. Tracer bullet so far; planned: PRs tab, repo filter, search, opening an issue inside the pane.
+The footer slot is the session-mode labels (`focus`, `memory paused`); the mod draws the mark first and keeps those labels after it. That slot draws no images on Desktop (an SVG comes out as an empty frame), so the mark is a glyph, not GitHub's favicon. Tested with Claude Code 2.1.332 in the terminal. The dropdowns, text fields and details view are not yet checked in Desktop.
 
 ## compact-courier
 
