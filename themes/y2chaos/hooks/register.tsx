@@ -218,7 +218,7 @@ ${counter(100, 540, '000042')}
 ${alien(100, 650, 0.6, -14)}
 ${yinYang(100, 740, 36)}
 ${words(100, 810, 'blink', ['sign my guestbook!!!1!'])}
-${words(100, 840, 'tiny', ['(c) 1998 ~*~ no flames plz'])}
+${words(100, 840, 'tiny', ['(c) 1998 ~*~ no flames plz', 'v0.4.3 frame+smil'])}
 ${words(1500, 40, 'blink', ['!!! Y2K IS COMING !!!'])}
 ${alien(1500, 120, 1, 9)}
 ${words(1500, 210, 'quote', ['TRUST', 'NO ONE'])}
