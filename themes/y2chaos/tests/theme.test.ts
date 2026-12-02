@@ -109,8 +109,11 @@ describe('y2chaos', () => {
 
   test('rains katakana down both margins with SMIL, so no inline style or CSS animation is needed', async $ => {
     const mounted = await $.ui.mount(backdrop('y2chaos', 'y2chaos-header'))
-    const source = String(((await mounted.find({ type: 'Svg' }))?.props as { source: string }).source)
+    const props = (await mounted.find({ type: 'Svg' }))?.props as { source: string; isInteractive?: boolean }
+    const source = String(props.source)
 
+    // Drawn as a plain image, Desktop shows one still frame; the frame is what lets SMIL run
+    expect(props.isInteractive).toBe(true)
     expect(source.match(/class="fall"/g)).toHaveLength(25)
     expect(source.match(/<animateTransform [^>]*repeatCount="indefinite"/g)).toHaveLength(25)
     expect(source).not.toContain('animation-duration')
