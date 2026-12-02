@@ -93,8 +93,11 @@ describe('erowid', () => {
     const mounted = await $.ui.mount(backdrop('erowid', 'erowid-header'))
     const source = String(((await mounted.find({ type: 'Svg' }))?.props as { source: string }).source)
 
-    expect(source).toContain('<g transform="translate(0 64)">')
-    expect(source.indexOf('translate(0 64)')).toBeLessThan(source.indexOf('THE VAULTS OF'))
+    // Each y carries the drop itself: Desktop did not move a header wrapped in a <g transform>.
+    expect(source).not.toContain('translate(0 64)')
+    expect(source).toContain('<rect y="64" width="1600" height="12" fill="#1b0f1b"/>')
+    expect(source).toContain('y="95" fill="#9a8f9a"')
+    expect(source).toContain('<rect class="tab" x="104" y="121"')
   })
 
   test('keeps the banner in view in a narrow pane and draws the margin art only when there is room', async $ => {
