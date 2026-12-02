@@ -1,45 +1,29 @@
-import { dot, fract, floor, max, mod, picture, shader, sin, still, size, time, vec3, vec4 } from 'claude-code/shader'
+import { fract, picture, shader, still, size, time, vec3, vec4 } from 'claude-code/shader'
 
-// Matrix rain on the GPU: the backdrop's Svg is drawn as a still, so the fall has to be a shader. Columns of
-// pseudo-random glyph blocks fall down both margins at their own speeds, a bright head with a trail that fades
-// upward. Margin and column pitch match the Svg's 1600-wide layout: 12 columns left, 13 right, 16 units apart.
-const hash = (a: number, b: number) => fract(sin(dot(vec3(a, b, 0), vec3(12.9898, 78.233, 37.719))) * 43758.5453)
-
-const LENGTH = 24
-const PITCH = 0.01
-
-const rain = picture(p => {
-  // Reduce Motion freezes the fall
-  const t = time * (1 - still)
+// TEMPORARY DIAGNOSTIC (0.5.1). Left margin, three bands:
+//   x 0.00-0.04: white bars that depend only on uv.y        -> do we get vertical variation?
+//   x 0.04-0.08: white bars that scroll down with time       -> does time advance?
+//   x 0.08-0.12: solid green when `still` is 1, solid red when 0 -> is Reduce Motion on?
+// Right margin: pink bar at the top that grows with size.y/1000 and a cyan bar that grows with size.x/2000.
+const diag = picture(p => {
   const x = p.uv.x
-  const inMargin = size.x > 1100 && (x < 0.12 || (x > 0.875 && x < 1))
-  const cx = x / PITCH
-  const col = floor(cx)
-  const cell = max(size.x * PITCH, 1)
-  const yd = (1 - p.uv.y) * size.y
-  const row = floor(yd / cell)
-  const rows = size.y / cell
+  const y = p.uv.y
+  const bars = fract(y * 8) < 0.5 ? 1 : 0
+  const moving = fract(y * 8 - time * 0.5) < 0.5 ? 1 : 0
+  const left = x < 0.04 ? bars : x < 0.08 ? moving : 0
+  const stillBand = x >= 0.08 && x < 0.12
+  const r = stillBand ? (still > 0.5 ? 0 : 1) : left
+  const g = stillBand ? (still > 0.5 ? 1 : 0) : left
+  const b = stillBand ? 0 : left
+  const inLeft = x < 0.12 ? 1 : 0
 
-  const speed = 3 + hash(col, 1) * 5
-  const total = rows + LENGTH
-  const head = mod(t * speed + hash(col, 2) * total, total)
-  const d = head - row
-  const live = d >= 0 && d < LENGTH && inMargin
+  const rightPink = x > 0.9 && x < 0.95 && y > 1 - size.y / 1000 * 0.5 ? 1 : 0
+  const rightCyan = x > 0.95 && y > 1 - size.x / 2000 * 0.5 ? 1 : 0
+  const a = inLeft + rightPink + rightCyan > 0 ? 1 : 0
 
-  // Each cell shows a 4x6 block of lit and unlit dots that reshuffles a couple of times a second
-  const fx = fract(cx)
-  const fy = fract(yd / cell)
-  const swap = floor(t * 2 + hash(col, row) * 8)
-  const dotOn = hash(floor(fx * 4) + hash(col, row) * 91 + swap * 7, floor(fy * 6) + swap)
-  const inside = fx > 0.12 && fx < 0.88 && fy > 0.1 && fy < 0.9
-  const lit = live && inside && dotOn > 0.5
+  const rgb = rightPink > 0 ? vec3(1, 0.2, 0.6) : rightCyan > 0 ? vec3(0, 1, 1) : vec3(r, g, b)
 
-  const fade = 1 - d / LENGTH
-  const isHead = d < 1
-  const alpha = lit ? (isHead ? 0.9 : 0.05 + 0.5 * fade * fade) : 0
-  const color = isHead ? vec3(0.953, 0.937, 0.894) : vec3(0.204, 0.827, 0.6)
-
-  return vec4(color * alpha, alpha)
+  return vec4(rgb * a, a)
 })
 
-export default shader({ fps: 30, passes: [rain] })
+export default shader({ fps: 30, passes: [diag] })
