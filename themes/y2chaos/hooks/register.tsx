@@ -193,6 +193,10 @@ const BACKDROP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"
 .ground { fill: #161513; }
 .art { opacity: 0.75; }
 @media (max-width: 1100px) { .art { display: none; } }
+.pD { animation: pd 2s linear infinite; }
+@keyframes pd { from { transform: translateY(0px); } to { transform: translateY(60px); } }
+.pE { animation: pe 1s steps(2, jump-none) infinite; }
+@keyframes pe { from { opacity: 1; } to { opacity: 0.1; } }
 .glyph { font: 600 14px "MS Gothic", "Yu Gothic", "Geist Mono", monospace; }
 .quote { font: 700 15px "Geist Mono", "Bahnschrift", "Lucida Console", monospace; fill: #F3EFE4; letter-spacing: 1.5px; }
 .blink { font: 600 12px "Geist Mono", "Bahnschrift", "Lucida Console", monospace; fill: #B8B3A7; letter-spacing: 1px; }
@@ -207,8 +211,9 @@ const BACKDROP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"
 <rect class="ground" width="1600" height="900"/>
 <g class="art">
 ${rain(8, 12)}
+<rect x="20" y="70" width="340" height="140" fill="#161513" stroke="#F3EFE4"/><g><rect x="40" y="90" width="24" height="24" fill="#F16082"><animateMotion path="M0 0 L0 60" dur="2s" repeatCount="indefinite"/></rect></g><text class="tiny" x="52" y="190" text-anchor="middle">A</text><g><rect x="90" y="90" width="24" height="24" fill="#F4E23D"><animate attributeName="y" from="90" to="150" dur="2s" repeatCount="indefinite"/></rect></g><text class="tiny" x="102" y="190" text-anchor="middle">B</text><g><rect x="140" y="90" width="24" height="24" fill="#34D399"><animate attributeName="opacity" values="1;0.1;1" dur="1s" repeatCount="indefinite"/></rect></g><text class="tiny" x="152" y="190" text-anchor="middle">C</text><g><rect class="pD" x="190" y="90" width="24" height="24" fill="#9685E0"/></g><text class="tiny" x="202" y="190" text-anchor="middle">D</text><g><rect class="pE" x="240" y="90" width="24" height="24" fill="#FFA62B"/></g><text class="tiny" x="252" y="190" text-anchor="middle">E</text><g><rect x="290" y="90" width="24" height="24" fill="#F3EFE4"><animate attributeName="fill" values="#F16082;#34D399;#9685E0" dur="2s" repeatCount="indefinite"/></rect></g><text class="tiny" x="302" y="190" text-anchor="middle">F</text>
 ${rain(1400, 13)}
-${words(100, 40, 'blink', ['~*~ WeLcOmE 2 My PaGe ~*~', 'v0.4.4 frame+smil'], 16)}
+${words(100, 40, 'blink', ['~*~ WeLcOmE 2 My PaGe ~*~', 'v0.4.5 PROBE A-F'], 16)}
 ${alien(100, 120, 1, -8)}
 ${words(100, 210, 'quote', ['THE TRUTH', 'IS OUT THERE'])}
 ${saucer(100, 280, 0.7)}
