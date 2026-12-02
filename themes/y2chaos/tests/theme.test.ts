@@ -88,7 +88,10 @@ describe('y2chaos', () => {
 
     expect(svg).toBeDefined()
     expect(source).toContain('THE TRUTH')
-    expect(source).toContain('fill="#39ff14" stroke="#ff2fb3"')
+    expect(source).toContain('fill="#34D399"')
+    // The X-Files logo, in place of the old pixel smiley
+    expect(source).toContain('F I L E S')
+    expect(source).not.toContain('#ffd300')
     // The old header's logo is gone
     expect(source).not.toContain('Y2CHAOS')
   })
