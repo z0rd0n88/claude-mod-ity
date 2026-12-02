@@ -156,35 +156,6 @@ function yinYang(cx: number, cy: number, r: number): string {
   )
 }
 
-// Matrix rain: columns of half-width katakana and digits that fall at their own speeds, a bright head with a trail
-// that fades upward. A fixed seed keeps every column the same on each load. The fall itself is an SMIL
-// `animateTransform`, the one thing here that moves. It is not CSS: the engine's scrub can drop the inline style a CSS
-// animation needs for its duration, which left the rain frozen.
-function rain(x0: number, columns: number, step = 16): string {
-  const glyphs = 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789'
-  const length = 24
-  let seed = 7 + x0
-  const next = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32
-  let out = ''
-
-  for (let c = 0; c < columns; c++) {
-    const x = x0 + c * step
-    const duration = 7 + next() * 9
-    const delay = -next() * duration
-    let chars = ''
-
-    for (let i = 0; i < length; i++) {
-      const glyph = glyphs[Math.floor(next() * glyphs.length)]
-      const head = i === length - 1
-
-      chars += `<tspan x="${x}" y="${i * 16}" fill="${head ? '#F3EFE4' : '#34D399'}" fill-opacity="${head ? 0.9 : (0.05 + 0.5 * (i / length) ** 2).toFixed(2)}">${glyph}</tspan>`
-    }
-    out += `<g class="fall"><animateTransform attributeName="transform" type="translate" from="0 -400" to="0 1300" dur="${duration.toFixed(1)}s" begin="${delay.toFixed(1)}s" repeatCount="indefinite"/><text class="glyph" text-anchor="middle">${chars}</text></g>`
-  }
-
-  return out
-}
-
 // The ground is always a warm charcoal night, flat and dark enough that the text over it stays readable.
 // There is no header: everything lives in the left and right margins, so it only shows in a window wide enough to
 // have margins, and the chat in the middle stays clear. Anchored to the top left and sliced, like the panes expect.
@@ -193,11 +164,6 @@ const BACKDROP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"
 .ground { fill: #161513; }
 .art { opacity: 0.75; }
 @media (max-width: 1100px) { .art { display: none; } }
-.pD { animation: pd 2s linear infinite; }
-@keyframes pd { from { transform: translateY(0px); } to { transform: translateY(60px); } }
-.pE { animation: pe 1s steps(2, jump-none) infinite; }
-@keyframes pe { from { opacity: 1; } to { opacity: 0.1; } }
-.glyph { font: 600 14px "MS Gothic", "Yu Gothic", "Geist Mono", monospace; }
 .quote { font: 700 15px "Geist Mono", "Bahnschrift", "Lucida Console", monospace; fill: #F3EFE4; letter-spacing: 1.5px; }
 .blink { font: 600 12px "Geist Mono", "Bahnschrift", "Lucida Console", monospace; fill: #B8B3A7; letter-spacing: 1px; }
 .tiny { font: 600 11px "Geist Mono", "Courier New", monospace; fill: #9D988C; }
@@ -210,10 +176,7 @@ const BACKDROP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"
 </defs>
 <rect class="ground" width="1600" height="900"/>
 <g class="art">
-${rain(8, 12)}
-<rect x="20" y="70" width="340" height="140" fill="#161513" stroke="#F3EFE4"/><g><rect x="40" y="90" width="24" height="24" fill="#F16082"><animateMotion path="M0 0 L0 60" dur="2s" repeatCount="indefinite"/></rect></g><text class="tiny" x="52" y="190" text-anchor="middle">A</text><g><rect x="90" y="90" width="24" height="24" fill="#F4E23D"><animate attributeName="y" from="90" to="150" dur="2s" repeatCount="indefinite"/></rect></g><text class="tiny" x="102" y="190" text-anchor="middle">B</text><g><rect x="140" y="90" width="24" height="24" fill="#34D399"><animate attributeName="opacity" values="1;0.1;1" dur="1s" repeatCount="indefinite"/></rect></g><text class="tiny" x="152" y="190" text-anchor="middle">C</text><g><rect class="pD" x="190" y="90" width="24" height="24" fill="#9685E0"/></g><text class="tiny" x="202" y="190" text-anchor="middle">D</text><g><rect class="pE" x="240" y="90" width="24" height="24" fill="#FFA62B"/></g><text class="tiny" x="252" y="190" text-anchor="middle">E</text><g><rect x="290" y="90" width="24" height="24" fill="#F3EFE4"><animate attributeName="fill" values="#F16082;#34D399;#9685E0" dur="2s" repeatCount="indefinite"/></rect></g><text class="tiny" x="302" y="190" text-anchor="middle">F</text>
-${rain(1400, 13)}
-${words(100, 40, 'blink', ['~*~ WeLcOmE 2 My PaGe ~*~', 'v0.4.5 PROBE A-F'], 16)}
+${words(100, 40, 'blink', ['~*~ WeLcOmE 2 My PaGe ~*~'])}
 ${alien(100, 120, 1, -8)}
 ${words(100, 210, 'quote', ['THE TRUTH', 'IS OUT THERE'])}
 ${saucer(100, 280, 0.7)}
@@ -272,8 +235,12 @@ export const register: Register = on => {
       return next(e)
     }
 
-    const { Svg } = $.ui.resolve(e)
+    const { Shader, Svg } = $.ui.resolve(e)
 
-    return <Svg isInteractive source={BACKDROP} alt="Y2Chaos margins: green alien heads, X-Files taglines, a hit counter and a yin-yang" />
+    return (
+      <Shader module="./rain.ts">
+        <Svg source={BACKDROP} alt="Y2Chaos margins: green alien heads, X-Files taglines, a hit counter and a yin-yang" />
+      </Shader>
+    )
   })
 }

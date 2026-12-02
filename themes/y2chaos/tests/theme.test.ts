@@ -107,18 +107,16 @@ describe('y2chaos', () => {
     expect(source).toContain('@media (max-width: 1100px) { .art { display: none; } }')
   })
 
-  test('rains katakana down both margins with SMIL, so no inline style or CSS animation is needed', async $ => {
+  test('rains down both margins with a shader, because Desktop draws the Svg as a still', async $ => {
     const mounted = await $.ui.mount(backdrop('y2chaos', 'y2chaos-header'))
-    const props = (await mounted.find({ type: 'Svg' }))?.props as { source: string; isInteractive?: boolean }
-    const source = String(props.source)
+    const shader = await mounted.find({ type: 'Shader' })
 
-    // Drawn as a plain image, Desktop shows one still frame; the frame is what lets SMIL run
-    expect(props.isInteractive).toBe(true)
-    expect(source.match(/class="fall"/g)).toHaveLength(25)
-    expect(source.match(/<animateTransform [^>]*repeatCount="indefinite"/g)).toHaveLength(25)
-    expect(source).not.toContain('animation-duration')
-    // The rain sits inside the art group, so the narrow-pane rule hides it too
-    expect(source.indexOf('class="fall"')).toBeGreaterThan(source.indexOf('<g class="art">'))
+    expect((shader?.props as { module: string }).module).toBe('hooks/rain.ts')
+    // The Svg is the still art under the shader, and carries no animation of its own
+    const source = String(((await mounted.find({ type: 'Svg' }))?.props as { source: string }).source)
+
+    expect(source).not.toContain('animate')
+    expect(source).not.toContain('@keyframes')
   })
 
   test('leaves another mod’s backdrop alone', async ($, on) => {
