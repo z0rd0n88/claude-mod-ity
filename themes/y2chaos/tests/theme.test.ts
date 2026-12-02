@@ -122,15 +122,16 @@ describe('y2chaos', () => {
     expect(source.length).toBeLessThan(131072)
   })
 
-  test('keeps the two top alien heads and draws the early-internet icons under them', async $ => {
+  test('keeps the two top alien heads and draws the early-internet icons under them, with no names written', async $ => {
     const mounted = await $.ui.mount(backdrop('y2chaos', 'y2chaos-header'))
     const source = String(((await mounted.find({ type: 'Svg' }))?.props as { source: string }).source)
 
     // The alien's green head path appears once a head: two now, one at the top of each margin
     expect(source.match(/fill="#34D399"\/><ellipse/g)).toHaveLength(2)
 
-    for (const name of ['napster', 'limewire', 'windows 98', 'operation neptune']) {
-      expect(source).toContain(`>${name}</text>`)
+    // We know who they are: no caption under an icon
+    for (const name of ['napster', 'limewire', 'windows 98', 'aol', 'operation neptune']) {
+      expect(source).not.toContain(`>${name}</text>`)
     }
 
     // The butler and the submarine are traced vector shapes: a backdrop may not embed a picture or fetch one
