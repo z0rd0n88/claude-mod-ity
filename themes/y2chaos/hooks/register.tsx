@@ -255,9 +255,12 @@ function rain(x0: number, columns: number, step = 16): string {
     for (let i = 0; i < rows; i++) {
       const glyph = glyphs[Math.floor(next() * glyphs.length)]
       const behind = Math.min(...heads.map(h => (h - i + rows) % rows))
-      const level = behind === 0 ? 'gh' : behind < trail ? `g${Math.min(5, Math.floor((behind / trail) * 5) + 1)}` : 'g0'
+      // One letter a level, and the faintest level has no class at all: it is what a glyph is before a class changes it.
+      // 1,425 of these make most of the backdrop, and Desktop did not draw it past 131,072 bytes.
+      const fade = Math.min(5, Math.floor((behind / trail) * 5) + 1)
+      const level = behind === 0 ? ' class="h"' : behind < trail ? ` class="${'abcde'[fade - 1]}"` : ''
 
-      chars += `<tspan x="${x}" dy="16" class="${level}">${glyph}</tspan>`
+      chars += `<tspan x="${x}" dy="16"${level}>${glyph}</tspan>`
     }
     out += `<text class="glyph" x="${x}" y="0" text-anchor="middle">${chars}</text>`
   }
@@ -274,14 +277,13 @@ const BACKDROP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"
 .rain { opacity: 0.5; }
 .quote, .blink, .tiny, .ring, .digit { stroke: #030504; stroke-width: 4px; stroke-linejoin: round; paint-order: stroke; }
 @media (max-width: 1100px) { .art { display: none; } }
-.glyph { font: 600 14px "MS Gothic", "Yu Gothic", "Geist Mono", monospace; fill: #39E58D; }
-.gh { fill: #E3F6EA; fill-opacity: 0.9; }
-.g0 { fill-opacity: 0.07; }
-.g1 { fill-opacity: 0.55; }
-.g2 { fill-opacity: 0.42; }
-.g3 { fill-opacity: 0.3; }
-.g4 { fill-opacity: 0.2; }
-.g5 { fill-opacity: 0.12; }
+.glyph { font: 600 14px "MS Gothic", "Yu Gothic", "Geist Mono", monospace; fill: #39E58D; fill-opacity: 0.07; }
+.h { fill: #E3F6EA; fill-opacity: 0.9; }
+.a { fill-opacity: 0.55; }
+.b { fill-opacity: 0.42; }
+.c { fill-opacity: 0.3; }
+.d { fill-opacity: 0.2; }
+.e { fill-opacity: 0.12; }
 .quote { font: 700 18px "Geist Mono", "Bahnschrift", "Lucida Console", monospace; fill: #E3F6EA; letter-spacing: 1.5px; }
 .blink { font: 600 15px "Geist Mono", "Bahnschrift", "Lucida Console", monospace; fill: #B2CDBB; letter-spacing: 1px; }
 .tiny { font: 600 14px "Geist Mono", "Courier New", monospace; fill: #93AE9E; }
