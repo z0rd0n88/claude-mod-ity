@@ -4,36 +4,39 @@ import { makeColors } from './make-colors.js'
 
 const SCENE = 'y2chaos-header'
 
-// Y2Chaos keeps its early-web margin art but sits on a warm charcoal night that is easy on the eyes: cream text instead
-// of white, and color kept for meaning (green good, pink bad, amber open, purple a third thing). Depth comes from
-// slightly lighter fills, not borders or glow.
+// Y2Chaos keeps its early-web margin art but sits on a near-black night with a trace of green, like the Matrix and the
+// X-Files title card, with pale mint ink (not pure white, which glares) that clears AAA (7:1) everywhere.
+// Color is kept for meaning, in a warm Gruvbox set: orange headings and warnings, blue-sage links, lime success, red
+// danger, pink for a third thing. The code theme is Gruvbox too. Depth comes from slightly lighter fills, not borders.
 const { theme } = makeColors({
   label: 'Y2Chaos',
-  roles: { accent: '#F3EFE4', danger: '#F16082', success: '#34D399', warning: '#FFA62B', pro: '#9685E0' },
+  contrast: 'more',
+  roles: { accent: '#83A598', danger: '#FB4934', success: { seed: '#B8BB26', stops: { 400: '#B8BB26' } }, warning: '#FE8019', pro: '#D3869B' },
+  codeTheme: { dark: 'gruvbox-dark-hard' },
   light: {
-    roles: { accent: '#161513', danger: '#C2335A', success: '#0D7A55', warning: '#A85F00', pro: '#6A55C4' },
+    roles: { accent: '#06130C', danger: '#B3203F', success: '#0B6B2E', warning: '#8F5200', pro: '#3F52C4' },
     gray: {
       anchors: {
-        'surface-0': '#EDE8DA',
-        'surface-1': '#F3EFE4',
-        'surface-2': '#FAF7EE',
-        'surface-3': '#FAF7EE',
-        'text-primary': '#161513',
-        'text-secondary': '#46423A',
-        'text-muted': '#6E695F',
+        'surface-0': '#E2EEE7',
+        'surface-1': '#EAF3EE',
+        'surface-2': '#F4FAF6',
+        'surface-3': '#F4FAF6',
+        'text-primary': '#06130C',
+        'text-secondary': '#2A4236',
+        'text-muted': '#4F6A5C',
       },
     },
   },
   dark: {
     gray: {
       anchors: {
-        'surface-0': '#161513',
-        'surface-1': '#201E1B',
-        'surface-2': '#2B2925',
-        'surface-3': '#2B2925',
-        'text-primary': '#F3EFE4',
-        'text-secondary': '#B8B3A7',
-        'text-muted': '#A39E92',
+        'surface-0': '#030504',
+        'surface-1': '#080D0A',
+        'surface-2': '#0F1813',
+        'surface-3': '#0F1813',
+        'text-primary': '#E3F6EA',
+        'text-secondary': '#B2CDBB',
+        'text-muted': '#93AE9E',
       },
     },
   },
@@ -49,8 +52,9 @@ const PLAIN: ThemeSetArgs = {
 
 // Claude Code before v2.1.330 refuses a theme that holds a style, so it is added apart from PLAIN.
 const STYLE = {
-  Text: { fontFamily: ['sans'], fontWeight: 'regular', fontSize: 14, lineHeight: 22, letterSpacing: 0.1 },
-  Heading: { fontFamily: ['sans'], fontWeight: 'bold', color: 'text-primary', letterSpacing: 0.2 },
+  Text: { fontFamily: ['sans'], fontWeight: 'regular', fontSize: 17, lineHeight: 27, letterSpacing: 0.1 },
+  // Headings take the warning role, the Gruvbox orange
+  Heading: { fontFamily: ['sans'], fontWeight: 'bold', color: 'text-warning', letterSpacing: 0.2 },
   UserMessage: {
     backgroundColor: 'surface-2',
     borderWidth: 0,
@@ -71,26 +75,58 @@ const STYLE = {
 // style know this attribute, so it rides with the style and an older build still gets the look in whatever mode it is in.
 const FULL = { ...PLAIN, style: STYLE, overrideColorScheme: 'dark' as const }
 
-// A green alien head, the one on every 1998 bumper sticker and screensaver: an upside-down teardrop with black
-// almond eyes. It tilts a little, like clip art pasted in by hand.
+// A green alien head, drawn after the embroidered patch: a flat egg with a pointed chin and a black rim, two big
+// black almond eyes slanting down toward the nose, and a small smile. It tilts a little, like clip art pasted in by hand.
 function alien(cx: number, cy: number, s: number, tilt: number): string {
   const p = (x: number, y: number) => `${(cx + x * s).toFixed(1)},${(cy + y * s).toFixed(1)}`
-  const eye = (side: 1 | -1) =>
-    `<ellipse cx="${(cx + side * 17 * s).toFixed(1)}" cy="${(cy + 2 * s).toFixed(1)}" rx="${(15 * s).toFixed(1)}" ry="${(8 * s).toFixed(1)}" fill="#161513" transform="rotate(${side * 32} ${(cx + side * 17 * s).toFixed(1)} ${(cy + 2 * s).toFixed(1)})"/>` +
-    `<circle cx="${(cx + side * 13 * s).toFixed(1)}" cy="${(cy - 1 * s).toFixed(1)}" r="${(2.5 * s).toFixed(1)}" fill="#F3EFE4"/>`
+  // m is -1 for the left eye and 1 for the right: each eye is wide and high at the outer edge and comes to a point low
+  // by the nose
+  const eye = (m: 1 | -1) =>
+    `<path class="eye" d="M${p(m * 34, -5)} C${p(m * 30, -10)} ${p(m * 20, -10)} ${p(m * 12, -2)} C${p(m * 7, 5)} ${p(m * 4, 13)} ${p(m * 3, 22)} C${p(m * 14, 21)} ${p(m * 28, 16)} ${p(m * 33, 7)} C${p(m * 35, 4)} ${p(m * 35, -2)} ${p(m * 34, -5)} Z" fill="#030504"/>`
 
   return (
     `<g transform="rotate(${tilt} ${cx} ${cy})">` +
-    `<path d="M${p(0, -52)} C${p(50, -52)} ${p(52, 4)} ${p(22, 36)} Q${p(0, 58)} ${p(-22, 36)} C${p(-52, 4)} ${p(-50, -52)} ${p(0, -52)} Z" fill="#34D399"/>` +
-    `<ellipse cx="${(cx - 16 * s).toFixed(1)}" cy="${(cy - 32 * s).toFixed(1)}" rx="${(10 * s).toFixed(1)}" ry="${(5 * s).toFixed(1)}" fill="#F3EFE4" fill-opacity="0.3"/>` +
+    `<path class="head" d="M${p(0, -55)} C${p(30, -55)} ${p(45, -30)} ${p(45, -8)} C${p(45, 20)} ${p(24, 42)} ${p(7, 55)} Q${p(0, 59)} ${p(-7, 55)} C${p(-24, 42)} ${p(-45, 20)} ${p(-45, -8)} C${p(-45, -30)} ${p(-30, -55)} ${p(0, -55)} Z" fill="#39E58D" stroke="#030504" stroke-width="${(3 * s).toFixed(1)}" stroke-linejoin="round"/>` +
     eye(-1) +
     eye(1) +
-    `<path d="M${p(-5, 32)} Q${p(0, 35)} ${p(5, 32)}" fill="none" stroke="#161513" stroke-width="${(2 * s).toFixed(1)}"/>` +
+    `<path class="smile" d="M${p(-9, 34)} Q${p(1, 42)} ${p(12, 33)} Q${p(2, 37)} ${p(-9, 34)} Z" fill="#030504"/>` +
     `</g>`
   )
 }
 
-// The early-internet icons that sit under the two alien heads. Each is a vector tribute drawn around its own origin
+// Clippy, the Office assistant, after his own artwork: one long lavender wire (an inner U, the arch over the top, a long
+// outer strand and a free end) with two big white eyes, black pupils and thick black eyebrows. Plain shapes (a
+// backdrop may not embed a picture). The numbers are pixels of a 480-wide picture; the group moves its middle to
+// (cx, cy) and shrinks it to about 120 units high. The wire is drawn three times, dark rim, body, highlight.
+function clippy(cx: number, cy: number, s: number, tilt: number): string {
+  const wire =
+    'M203 128C199 200 197 300 200 322C204 350 222 360 238 360C258 360 267 340 267 300L267 220C270 180 275 150 278 112C283 62 270 30 236 30C203 30 186 62 180 96C175 125 172 160 172 192L175 300C177 340 186 378 203 406C220 438 250 450 276 436C300 422 304 388 304 350L301 290C300 266 306 248 314 234'
+  const line = (cls: string, color: string, width: number, shift = 0) =>
+    `<path ${cls}d="${wire}" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" fill="none"${shift ? ` transform="translate(${-shift} ${-shift})"` : ''}/>`
+  // An eye is a white oval, tilted, with a big black pupil and a small glint
+  const eye = (x: number, y: number, rx: number, ry: number, turn: number, px: number, py: number) =>
+    `<g transform="rotate(${turn} ${x} ${y})">` +
+    `<ellipse class="clippy-eye" cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="#F4F4FA" stroke="#8E90BC" stroke-width="3"/>` +
+    `<ellipse class="clippy-pupil" cx="${px}" cy="${py}" rx="26" ry="22" fill="#0A0A0C"/>` +
+    `<ellipse cx="${px - 9}" cy="${py - 8}" rx="6" ry="4" fill="#F4F4FA"/>` +
+    `</g>`
+  // The brows are black in the picture, which would vanish on this ground, so they are the light lavender instead
+  const brow = (d: string) => `<path class="clippy-brow" d="${d}" fill="#D5D7F2" stroke="#D5D7F2" stroke-width="3" stroke-linejoin="round"/>`
+
+  return (
+    `<g class="clippy" transform="translate(${cx} ${cy}) rotate(${tilt}) scale(${(0.29 * s).toFixed(3)}) translate(-226 -238)">` +
+    line('class="clippy-wire" ', '#6B6EA6', 20) +
+    line('', '#9EA1D2', 14) +
+    line('', '#D5D7F2', 4, 2) +
+    eye(165, 152, 50, 48, -8, 165, 150) +
+    eye(282, 165, 49, 45, 18, 283, 168) +
+    brow('M127 110C146 72 190 62 212 88C188 80 154 90 127 110Z') +
+    brow('M266 104C308 84 336 108 340 152C322 120 296 108 266 104Z') +
+    `</g>`
+  )
+}
+
+// The early-internet icons that sit under the two top figures. Each is a vector tribute drawn around its own origin
 // (about 60 wide) and moved into place by one group.
 function icon(cx: number, cy: number, s: number, art: string): string {
   return `<g transform="translate(${cx} ${cy}) scale(${s})">${art}</g>`
@@ -100,7 +136,7 @@ function icon(cx: number, cy: number, s: number, art: string): string {
 const NAPSTER = 'M20.495 4.543c-.22 0-.438 0-.657.03h-.031l-.032-.03C17.93 2.21 15.02.798 12.015.798c-3.004 0-5.945 1.412-7.76 3.775l-.031.03h-.031c-.22-.03-.439-.03-.658-.03H2.16v2.394l-.032.03A3.628 3.628 0 0 0 0 10.282c0 1.412.844 2.701 2.127 3.284h.063v.062c.031 5.278 4.443 9.575 9.825 9.575s9.794-4.297 9.825-9.575v-.062l.032-.03C23.155 12.92 24 11.632 24 10.25c0-1.412-.845-2.7-2.128-3.284l-.032-.03V4.542zM6.821 5.34a7.443 7.443 0 0 1 5.194-2.117c1.94 0 3.818.767 5.195 2.117l.062.062-.094.061c-.375.215-.72.43-1.064.675l-.03.031-.032-.03c-.908-.461-2.347-.983-4.005-.983s-3.098.522-4.006.982l-.03.031-.032-.03a10.22 10.22 0 0 0-1.064-.676l-.188-.061zm12.329 8.195c0 3.866-3.223 7.027-7.166 7.027-3.942 0-7.134-3.16-7.134-7.027V7.458l.094.03c1.252.308 2.44 1.658 2.722 1.996.313-.338 1.784-1.658 4.35-1.658 2.565 0 4.036 1.35 4.35 1.658.28-.338 1.438-1.688 2.721-1.995l.094-.031v6.077z'
 
 function napster(cx: number, cy: number, s: number): string {
-  return icon(cx, cy, s, `<path transform="translate(-30 -30) scale(2.5)" fill="#F3EFE4" d="${NAPSTER}"/>`)
+  return icon(cx, cy, s, `<path transform="translate(-30 -30) scale(2.5)" fill="#E3F6EA" d="${NAPSTER}"/>`)
 }
 
 // LimeWire: the real lime-wheel mark, from Wikimedia Commons (File:LimeWire logo.svg), scaled to the icon size.
@@ -115,7 +151,7 @@ function limewire(cx: number, cy: number, s: number): string {
 const WINDOWS = "<g transform=\"translate(-4.1551e-5 -1.127e-5)\"><g transform=\"matrix(31.718 0 0 31.718 -4221 -5611.6)\"><path d=\"m147.45 199.64 3.2812-8.125c1.5625-0.0859 4.0977 0.26563 5.668 0.64453l-3.375 8.3594c-1.5312-0.37891-4.043-0.83985-5.5742-0.87891\" fill=\"#3d87cf\" /><path d=\"m162.2 195.43-3.4102 8.3984c-1.1406-0.9375-4.2656-2.7188-5.7656-3.3086l3.375-8.3594c1.5273 0.54297 4.7891 2.1797 5.8008 3.2695\" fill=\"#fac705\" /><path d=\"m165.54 187.65-3.3477 7.7812c-1.0938-1-4.2578-2.707-5.8008-3.2695l3.3828-8.375c1.543 0.51563 4.7617 2.7188 5.7656 3.8633\" fill=\"#66c557\" /><path d=\"m150.73 191.52 3.3281-8.2227c1.5586-0.0547 4.1562 0.19141 5.7226 0.49219l-3.3828 8.375c-1.5508-0.42578-4.1172-0.67578-5.668-0.64453\" fill=\"#f3632e\" /><path d=\"m139.46 194.54-1.6055-0.0273c0.10937-0.32422 0.25-0.6875 0.38672-0.99219l1.6211-4e-3c-0.11719 0.33204-0.25781 0.69141-0.40234 1.0234\" fill=\"#3d87cf\" /><path d=\"m141.94 195.88-2.0234-0.0117 0.56641-1.375c0.66797-4e-3 1.3438 0 2.0156 0.0234l-0.55859 1.3633\" fill=\"#3d87cf\" /><path d=\"m145.3 195.54c-0.23437 0.53906-0.43359 1.1172-0.67578 1.6602l-2.2773-0.0273 0.67187-1.6484 2.2812 0.0156\" fill=\"#3d87cf\" /><path d=\"m137.3 192.89-1.168-8e-3c0.0937-0.26953 0.21094-0.57031 0.33203-0.83985 0.39844-4e-3 0.79688-0.0273 1.1953-0.0117l-0.35938 0.85937\" fill=\"#3d87cf\" /><path d=\"m135.19 191.18c-0.30078 8e-3 -0.60547 0.0391-0.90625 0.0312l0.29297-0.71093c0.30078-0.0156 0.60156-0.0312 0.90234-0.0312l-0.28906 0.71093\" fill=\"#3d87cf\" /><path d=\"m140.52 191.9-1.6094-0.0195 0.38671-0.98828c0.54688 0.0156 1.0938-0.0156 1.6367 4e-3l-0.41406 1.0039\" fill=\"#3d87cf\" /><path d=\"m142.99 193.26-2.0078-8e-3 0.54297-1.3672c0.67578-4e-3 1.3516-8e-3 2.0274 8e-3l-0.5625 1.3672\" fill=\"#3d87cf\" /><path d=\"m145.7 194.55-2.2852-0.0508 0.66406-1.6211 2.2774 0.0234-0.65625 1.6484\" fill=\"#3d87cf\" /><path d=\"m138.41 190.16c-0.39063-0.0117-0.79297 0.0195-1.1875-4e-3l0.35937-0.88672 1.1641 0.0312c-0.0859 0.27734-0.20703 0.58203-0.33594 0.85938\" fill=\"#3d87cf\" /><path d=\"m136.29 188.46-0.90235 0.0195 0.27735-0.70703c0.29297-0.0273 0.60937-0.0273 0.91406-0.0273l-0.28906 0.71484\" fill=\"#3d87cf\" /><path d=\"m142.71 186.48-1.6133-0.0117 0.39453-1.0078c0.54297 8e-3 1.0859 0 1.6328 0.0117l-0.41406 1.0078\" fill=\"#f3632e\" /><path d=\"m143.18 187.84 0.54297-1.3828h2.0117l-0.54297 1.3828h-2.0117\" fill=\"#f3632e\" /><path d=\"m147.92 189.04-2.2852-0.0156 0.66015-1.6445 2.2812 8e-3 -0.65625 1.6523\" fill=\"#f3632e\" /><path d=\"m140.61 184.72c-0.38281 0.0195-0.78515 0-1.1758 8e-3l0.32813-0.875c0.38281-0.0312 0.78906 0.0156 1.1758 4e-3l-0.32813 0.86328\" fill=\"#f3632e\" /><path d=\"m138.48 183.01c-0.30078 8e-3 -0.60156 0.0391-0.90625 0.0273l0.29688-0.71094 0.89453-0.043-0.28516 0.72656\" fill=\"#f3632e\" /><path d=\"m143.8 183.78c-0.53906 0-1.0781-8e-3 -1.6172-0.0312l0.39844-0.98828c0.54297 8e-3 1.0859-0.0117 1.6289 4e-3l-0.41016 1.0156\" fill=\"#f3632e\" /><path d=\"m146.27 185.14c-0.67187 0-1.3477 0.0117-2.0234-8e-3l0.5625-1.375c0.67578-8e-3 1.3477 4e-3 2.0234 8e-3l-0.5625 1.375\" fill=\"#f3632e\" /><path d=\"m148.96 186.45-2.2695-0.0234 0.66016-1.6524 2.2852 0.0156-0.67578 1.6602\" fill=\"#f3632e\" /><path d=\"m141.69 182.02h-1.1797l0.34765-0.88672c0.39844 0.0195 0.78907 0 1.1836 0.0234l-0.35156 0.86328\" fill=\"#f3632e\" /><path d=\"m139.58 180.3-0.90625 0.0391 0.28125-0.71484c0.30078-0.0352 0.60547-0.0195 0.90625-0.0391l-0.28125 0.71485\" fill=\"#f3632e\" /><path d=\"m138.44 197.3c-0.63672 8e-3 -1.2773 4e-3 -1.918-0.0156l0.45703-1.1328c0.64063 0 1.2852 0.0195 1.9336 0.0117l-0.47266 1.1367\" /><path d=\"m153.11 184.74-2.8711 0.0195 1.0078-2.5039c0.97656-0.10938 1.9609-0.21485 2.9414-0.1836l-1.0781 2.668\" /><path d=\"m140.71 177.73-1.0898 0.0234 0.31641-0.8086c0.36718-8e-3 0.73437-0.0234 1.1016-0.0234l-0.32813 0.8086\" /><path d=\"m142.88 179.33c-0.48438-0.0156-0.96875-0.0117-1.457-0.0312l0.38281-0.9375c0.48828 0.0156 0.97656-8e-3 1.4648 0.0234l-0.39062 0.94531\" /><path d=\"m150.19 183.86-2.7148-0.0117 0.78906-1.9727 2.7188 0.0234-0.79297 1.9609\" /><path d=\"m145.1 182.48 0.58985-1.4922 2.3945 4e-3 -0.60157 1.5039-2.3828-0.0156\" /><path d=\"m144.98 181.11-1.9219-0.0156 0.44532-1.125c0.64062 0 1.2852-0.0234 1.9336 0l-0.45703 1.1406\" /><path d=\"m152.06 187.35c-0.95703 0.0234-1.918 0.0391-2.8789 0.043l0.9375-2.3164 2.8633-0.0117-0.92187 2.2852\" /><path d=\"m150.98 190.01-2.8711 0.0391-0.0156-8e-3 0.92968-2.3164 2.8945-0.043-0.9375 2.3281\" /><path d=\"m136.37 185.81 0.31641-0.80078 1.1055-0.0391-0.32422 0.82421-1.0977 0.0156\" /><path d=\"m147.04 192.68 0.92578-2.3086 2.875-0.0352-0.91797 2.3125-2.8828 0.0312\" /><path d=\"m139.59 187.47-1.457-0.0195 0.38281-0.9375c0.48828 0.0156 0.97265-8e-3 1.4609 0.0234l-0.38672 0.93359\" /><path d=\"m146.91 191.97-2.7148-0.0195 0.78125-1.9609 2.7226 0.0234-0.78906 1.957\" /><path d=\"m144.2 190.63-2.3711-8e-3 -0.0195-8e-3 0.60547-1.4883 2.3906 4e-3 -0.60547 1.5\" /><path d=\"m141.69 189.26-1.918-0.0195 0.44141-1.125c0.64843-8e-3 1.3008-4e-3 1.9492 8e-3l-0.47266 1.1367\" /><path d=\"m148.84 195.33-0.0117 0.0273-2.875 0.0352 0.94141-2.3711 2.8906-0.0312-0.94532 2.3398\" /><path d=\"m147.76 198-2.8828 0.0703-0.0195-8e-3 0.95703-2.3477 2.8711-0.0273-0.92578 2.3125\" /><path d=\"m134.17 193.94c-0.36328-0.0117-0.72656 0.0234-1.0898 0l0.31641-0.77344c0.37109-0.0312 0.74219-0.0234 1.1172-0.0391l-0.34375 0.8125\" /><path d=\"m146.61 200.84c-0.96094-0.0234-1.918-0.0312-2.8828 0.0469l1.0039-2.4922 2.8945-0.0508-1.0156 2.4961\" /><path d=\"m136.31 195.62-1.4688 8e-3 0.36328-0.93359c0.4961 0 0.98438-0.0156 1.4805-4e-3l-0.375 0.92969\" /><path d=\"m143.65 200.04-2.7031-0.03906 0.79297-1.957 2.7031 0.0273-0.79297 1.9688\" /><path d=\"m138.57 198.67 0.60546-1.5078 2.3789 0.0156-0.60547 1.5117-2.3789-0.0195\" /><path d=\"m164.05 188.08c-1.0039-1.1445-2.3984-1.957-3.9414-2.4688l-2.4141 5.9727c1.5391 0.56641 2.8984 1.3438 3.9922 2.3398zm-3.1328 7.793c-1.0117-1.0898-2.4609-1.8633-3.9844-2.4062l-2.4531 6.1016c1.4961 0.58984 2.8984 1.2891 4.0391 2.2266zm6.2031-8.4883-7.668 18.977c-1.9883-2.7109-5.4453-4.4219-8.918-5.0703-1.1953-0.21875-2.3945-0.38281-3.5898-0.42969l1.0039-2.4688c1.5312 0.043 3.0664 0.22266 4.5977 0.60547l2.4766-6.1367c-1.5703-0.3789-3.1367-0.42578-4.6992-0.33984l0.80469-2.0156c1.5469-0.0312 3.0977 0.0664 4.6484 0.49218l2.3906-5.9102c-1.5664-0.30469-3.1328-0.41407-4.6914-0.35938l1.0703-2.6719c3.5547-0.0156 7.668 0.97656 10.582 3.3359 0.73828 0.58594 1.418 1.2344 1.9922 1.9922\" fill-rule=\"evenodd\" /></g></g> "
 
 function windows(cx: number, cy: number, s: number): string {
-  return icon(cx, cy, s, `<g fill="#B8B3A7" transform="translate(-32 -27.7) scale(0.0593)">${WINDOWS}</g>`)
+  return icon(cx, cy, s, `<g fill="#B2CDBB" transform="translate(-32 -27.7) scale(0.0593)">${WINDOWS}</g>`)
 }
 
 // AOL: the running man, traced from the picture into vector shapes (a backdrop may not embed a picture).
@@ -162,7 +198,7 @@ function counter(cx: number, y: number, digits: string): string {
 
   for (let i = 0; i < digits.length; i++) {
     const x = left + i * w
-    out += `<rect x="${x}" y="${y + 6}" width="${w - 2}" height="22" fill="#2B2925"/><text class="digit" x="${x + 8}" y="${y + 23}" text-anchor="middle">${digits[i]}</text>`
+    out += `<rect x="${x}" y="${y + 6}" width="${w - 2}" height="22" fill="#0F1813"/><text class="digit" x="${x + 8}" y="${y + 23}" text-anchor="middle">${digits[i]}</text>`
   }
 
   return out
@@ -178,10 +214,10 @@ function xfiles(cx: number, y: number, s: number): string {
 
   return (
     `<ellipse cx="${cx}" cy="${mid}" rx="${(62 * s).toFixed(1)}" ry="${(58 * s).toFixed(1)}" fill="url(#xfBeam)"/>` +
-    `<polygon points="${x.map(([px, py]) => p(px, py)).join(' ')}" fill="#161513" stroke="#3B3833" stroke-width="${(1.5 * s).toFixed(1)}" stroke-linejoin="round"/>` +
+    `<polygon points="${x.map(([px, py]) => p(px, py)).join(' ')}" fill="#030504" stroke="#2C4A3A" stroke-width="${(1.5 * s).toFixed(1)}" stroke-linejoin="round"/>` +
     `<text class="xfword" x="${(cx - 11 * s).toFixed(1)}" y="${(y + 54 * s).toFixed(1)}" text-anchor="end">T H E</text>` +
     `<text class="xfword" x="${(cx + 11 * s).toFixed(1)}" y="${(y + 54 * s).toFixed(1)}" text-anchor="start">F I L E S</text>` +
-    `<circle cx="${cx}" cy="${mid}" r="${(7 * s).toFixed(1)}" fill="#161513" stroke="#F3EFE4" stroke-width="${(1.2 * s).toFixed(1)}"/>` +
+    `<circle cx="${cx}" cy="${mid}" r="${(7 * s).toFixed(1)}" fill="#030504" stroke="#E3F6EA" stroke-width="${(1.2 * s).toFixed(1)}"/>` +
     `<text class="xfword" x="${cx}" y="${(y + 53.5 * s).toFixed(1)}" text-anchor="middle">X</text>`
   )
 }
@@ -191,10 +227,10 @@ function yinYang(cx: number, cy: number, r: number): string {
   const h = r / 2
 
   return (
-    `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#2B2925"/>` +
-    `<path d="M${cx} ${cy - r} A${r} ${r} 0 0 1 ${cx} ${cy + r} A${h} ${h} 0 0 1 ${cx} ${cy} A${h} ${h} 0 0 0 ${cx} ${cy - r} Z" fill="#34D399"/>` +
-    `<circle cx="${cx}" cy="${cy - h}" r="${r / 7}" fill="#34D399"/>` +
-    `<circle cx="${cx}" cy="${cy + h}" r="${r / 7}" fill="#2B2925"/>`
+    `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#0F1813"/>` +
+    `<path d="M${cx} ${cy - r} A${r} ${r} 0 0 1 ${cx} ${cy + r} A${h} ${h} 0 0 1 ${cx} ${cy} A${h} ${h} 0 0 0 ${cx} ${cy - r} Z" fill="#39E58D"/>` +
+    `<circle cx="${cx}" cy="${cy - h}" r="${r / 7}" fill="#39E58D"/>` +
+    `<circle cx="${cx}" cy="${cy + h}" r="${r / 7}" fill="#0F1813"/>`
   )
 }
 
@@ -234,54 +270,57 @@ function rain(x0: number, columns: number, step = 16): string {
 // have margins, and the chat in the middle stays clear. Anchored to the top left and sliced, like the panes expect.
 const BACKDROP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMinYMin slice">
 <style>
-.ground { fill: #161513; }
-.art { opacity: 0.75; }
+.ground { fill: #030504; }
+.rain { opacity: 0.5; }
+.quote, .blink, .tiny, .ring, .digit { stroke: #030504; stroke-width: 4px; stroke-linejoin: round; paint-order: stroke; }
 @media (max-width: 1100px) { .art { display: none; } }
-.glyph { font: 600 14px "MS Gothic", "Yu Gothic", "Geist Mono", monospace; fill: #34D399; }
-.gh { fill: #F3EFE4; fill-opacity: 0.9; }
+.glyph { font: 600 14px "MS Gothic", "Yu Gothic", "Geist Mono", monospace; fill: #39E58D; }
+.gh { fill: #E3F6EA; fill-opacity: 0.9; }
 .g0 { fill-opacity: 0.07; }
 .g1 { fill-opacity: 0.55; }
 .g2 { fill-opacity: 0.42; }
 .g3 { fill-opacity: 0.3; }
 .g4 { fill-opacity: 0.2; }
 .g5 { fill-opacity: 0.12; }
-.quote { font: 700 15px "Geist Mono", "Bahnschrift", "Lucida Console", monospace; fill: #F3EFE4; letter-spacing: 1.5px; }
-.blink { font: 600 12px "Geist Mono", "Bahnschrift", "Lucida Console", monospace; fill: #B8B3A7; letter-spacing: 1px; }
-.tiny { font: 600 11px "Geist Mono", "Courier New", monospace; fill: #9D988C; }
-.xfword { font: 700 8px "Geist Mono", "Bahnschrift", "Lucida Console", monospace; fill: #F3EFE4; stroke: #161513; stroke-width: 2; paint-order: stroke; }
-.digit { font: 700 16px "Geist Mono", "Courier New", monospace; fill: #F3EFE4; }
-.ring { font: 600 11px "Geist Mono", "Courier New", monospace; fill: #9685E0; }
+.quote { font: 700 18px "Geist Mono", "Bahnschrift", "Lucida Console", monospace; fill: #E3F6EA; letter-spacing: 1.5px; }
+.blink { font: 600 15px "Geist Mono", "Bahnschrift", "Lucida Console", monospace; fill: #B2CDBB; letter-spacing: 1px; }
+.tiny { font: 600 14px "Geist Mono", "Courier New", monospace; fill: #93AE9E; }
+.xfword { font: 700 8px "Geist Mono", "Bahnschrift", "Lucida Console", monospace; fill: #E3F6EA; stroke: #030504; stroke-width: 2; paint-order: stroke; }
+.digit { font: 700 18px "Geist Mono", "Courier New", monospace; fill: #E3F6EA; }
+.ring { font: 600 14px "Geist Mono", "Courier New", monospace; fill: #8FA8FF; }
 </style>
 <defs>
-<radialGradient id="xfBeam"><stop offset="0" stop-color="#F3EFE4"/><stop offset="0.55" stop-color="#B8B3A7" stop-opacity="0.85"/><stop offset="1" stop-color="#B8B3A7" stop-opacity="0"/></radialGradient>
+<radialGradient id="xfBeam"><stop offset="0" stop-color="#E3F6EA"/><stop offset="0.55" stop-color="#B2CDBB" stop-opacity="0.85"/><stop offset="1" stop-color="#B2CDBB" stop-opacity="0"/></radialGradient>
 </defs>
 <rect class="ground" width="1600" height="900"/>
 <g class="art">
+<g class="rain">
 ${rain(8, 12)}
 ${rain(1400, 13)}
-${words(100, 40, 'blink', ['~*~ WeLcOmE 2 My PaGe ~*~'])}
-${alien(100, 120, 1, -8)}
-${words(100, 210, 'quote', ['THE TRUTH', 'IS OUT THERE'])}
+</g>
+${words(100, 38, 'blink', ['~*~ WeLcOmE', '2 My PaGe ~*~'], 18)}
+${clippy(100, 126, 1, 0)}
+${words(100, 208, 'quote', ['THE TRUTH', 'IS OUT THERE'], 22)}
 ${jeeves(100, 305)}
 ${napster(100, 410, 0.9)}
-${words(100, 480, 'quote', ['I WANT TO', 'BELIEVE'])}
+${words(100, 478, 'quote', ['I WANT TO', 'BELIEVE'], 22)}
 ${counter(100, 540, '000042')}
 ${windows(100, 650, 0.8)}
 ${yinYang(100, 740, 36)}
-${words(100, 810, 'blink', ['sign my guestbook!!!1!'])}
-${words(100, 840, 'tiny', ['(c) 1998 ~*~ no flames plz'])}
-${words(1500, 40, 'blink', ['!!! Y2K IS COMING !!!'])}
+${words(100, 802, 'blink', ['sign my', 'guestbook!!!1!'], 18)}
+${words(100, 850, 'tiny', ['(c) 1998 ~*~', 'no flames plz'], 16)}
+${words(1500, 38, 'blink', ['!!! Y2K IS', 'COMING !!!'], 18)}
 ${alien(1500, 120, 1, 9)}
-${words(1500, 210, 'quote', ['TRUST', 'NO ONE'])}
+${words(1500, 208, 'quote', ['TRUST', 'NO ONE'], 22)}
 ${xfiles(1500, 252, 1.1)}
 ${aol(1500, 410, 0.9)}
-${words(1500, 480, 'quote', ['DENY', 'EVERYTHING'])}
-${words(1500, 540, 'ring', ['&lt;&lt; prev | X-PHILE WEBRING | next &gt;&gt;'], 18)}
-${words(1500, 570, 'tiny', ['you&apos;ve got mail!', 'now playing: spooky_theme.mid'], 16)}
-${neptune(1500, 640)}
+${words(1500, 478, 'quote', ['DENY', 'EVERYTHING'], 22)}
+${words(1500, 530, 'ring', ['&lt;&lt; prev | next &gt;&gt;', 'X-PHILE WEBRING'], 17)}
+${words(1500, 568, 'tiny', ['you&apos;ve got mail!', 'now playing:', 'spooky_theme.mid'], 16)}
+${neptune(1500, 656)}
 ${limewire(1500, 740, 0.8)}
-${words(1500, 810, 'tiny', ['best viewed in Netscape 4.0', '@ 800x600 w/ 16-bit color'], 16)}
-${words(1500, 850, 'blink', ['* SpAcE CaDeT 4 LyFe *'])}
+${words(1500, 800, 'tiny', ['best viewed in', 'Netscape 4.0', '@ 800x600 16-bit'], 16)}
+${words(1500, 862, 'blink', ['* SpAcE CaDeT', '4 LyFe *'], 18)}
 </g>
 </svg>`
 
@@ -320,6 +359,6 @@ export const register: Register = on => {
 
     const { Svg } = $.ui.resolve(e)
 
-    return <Svg source={BACKDROP} alt="Y2Chaos margins: green alien heads, X-Files taglines, a hit counter and a yin-yang" />
+    return <Svg source={BACKDROP} alt="Y2Chaos margins: Clippy, a green alien head, X-Files taglines, a hit counter and a yin-yang" />
   })
 }
