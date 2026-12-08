@@ -1,7 +1,7 @@
 {
   "name": "github-panel",
-  "version": "0.1.1",
-  "description": "GitHub issues assigned to you, in a pane inside Claude Code and Claude Desktop. A button above the prompt toggles it.",
+  "version": "0.2.0",
+  "description": "GitHub issues and pull requests across all your repositories, in a pane inside Claude Code and Claude Desktop, with filters, search and a Task button that starts an unattended job.",
   "author": {
     "name": "z0rd0n88"
   },

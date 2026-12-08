@@ -13,7 +13,7 @@
     {
       "name": "github-panel",
       "source": "./mods/github-panel",
-      "description": "GitHub issues assigned to you, in a pane inside Claude Code and Claude Desktop. A button above the prompt toggles it."
+      "description": "GitHub issues and pull requests across all your repositories, in a pane inside Claude Code and Claude Desktop, with filters, search and a Task button that starts an unattended job."
     },
     {
       "name": "compact-courier",
