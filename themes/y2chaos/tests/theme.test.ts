@@ -2,6 +2,11 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import { checkColors } from '../hooks/make-colors.js'
 
+// The backdrop's size in bytes, not characters: the Matrix glyphs are 3 bytes each. Desktop drew 0.8.3 at 129,637 bytes and
+// did not draw 0.9.0 at 132,027, so a build must stay under the last size known to draw (128 KiB is 131,072).
+const bytes = (source: string) => unescape(encodeURIComponent(source)).length
+const LAST_SIZE_THAT_DREW = 129637
+
 const backdrop = (plugin: string, scene: string) =>
   ({
     plugin: 'y2chaos',
@@ -119,7 +124,7 @@ describe('y2chaos', () => {
     expect(source).not.toContain('@keyframes')
     // The rain sits inside the art group, so the narrow-pane rule hides it too
     expect(source.indexOf('class="glyph"')).toBeGreaterThan(source.indexOf('<g class="art">'))
-    expect(source.length).toBeLessThan(131072)
+    expect(bytes(source)).toBeLessThan(LAST_SIZE_THAT_DREW)
   })
 
   test('uses warm amber headings, a Gruvbox code theme and the amber and sage roles', async ($, on) => {
@@ -223,7 +228,7 @@ describe('y2chaos', () => {
     // The butler and the submarine are traced vector shapes: a backdrop may not embed a picture or fetch one
     expect(source).not.toContain('<image')
     expect(source).not.toContain('data:')
-    expect(source.length).toBeLessThan(131072)
+    expect(bytes(source)).toBeLessThan(LAST_SIZE_THAT_DREW)
   })
 
   test('leaves another mod’s backdrop alone', async ($, on) => {
