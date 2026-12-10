@@ -39,8 +39,18 @@ describe('findChoices', () => {
     expect(findChoices('Still open:\n- #12 needs your call.\n- how the logs should rotate.')).toEqual(['Start with #12', 'Start with item 2'])
   })
 
-  test('a "Next:" line gets a reply, never a copy of the line', () => {
-    expect(findChoices('Done.\n\nNext: run the migration on staging.')).toEqual(['Done'])
+  test('a Next: instruction that asks for no report gets nothing, never a copy of the line', () => {
+    expect(findChoices('Done.\n\nNext: run the migration on staging.')).toEqual([])
+  })
+
+  test('a Next: line asking you to check something gets It worked and It didn’t work', () => {
+    const answer = 'Next: to check the desktop Code tab yourself, after updating, ask any desktop session to reply "Merge now, or wait?" and look above the prompt for two buttons.'
+    expect(findChoices(answer)).toEqual(['It worked', 'It didn’t work'])
+    expect(findChoices('Next: run `npm run dev`, open `/login` and confirm the magic link signs you in.')).toEqual(['It worked', 'It didn’t work'])
+  })
+
+  test('a Next: line asking you to paste something gets nothing: the reply needs your text', () => {
+    expect(findChoices('Next: run `npm test` and paste the first failing line.')).toEqual([])
   })
 
   test('a Next: line naming what Claude will do gets Go ahead', () => {

@@ -19,6 +19,10 @@ const SAY = /\bsay\s+["“]([^"”\n]{1,60})["”]/gi
 const LIST_ITEM = /^\s*(?:[-*+•]|\d+[.)])\s+(.+)$/
 // A line that introduces the list under it as choices: it ends in ? or :, and a : line names a decision.
 const LIST_CUE = /\?\s*$|\b(?:options?|choose|pick|decide|decisions?|still open|waiting on you|your call)\b.*:\s*$/i
+// What a Next: step asks you to send back. Text you must type gets no button; a check gets its outcome; "tell me when" gets Done.
+const NEXT_NEEDS_TEXT = /\b(?:paste|send me|share|tell me (?:which|what|how))\b/i
+const NEXT_CHECK = /\b(?:check|look|confirm|verify|try|make sure|see (?:if|whether)|tell me (?:if|whether))\b/i
+const NEXT_REPORT = /\b(?:tell me|let me know)\b/i
 
 /** Markdown down to the words a person reads. */
 function plain(s: string): string {
@@ -110,8 +114,20 @@ export function findChoices(answer: string): string[] {
     said.forEach(add)
 
     const next = /^\W*next\W*:\W*\s*(.+)$/i.exec(line)
-    // A button is the user's reply, never Claude's line read back: approve Claude's step, or report the user's done.
-    if (next && !said.length && !/:\s*$/.test(line)) add(/\bI(?:['’]ll| will| can)\b/.test(next[1]!) ? 'Go ahead' : 'Done')
+    // A button is the user's reply, never Claude's line read back: approve Claude's step, or report how the user's went.
+    if (next && !said.length && !/:\s*$/.test(line)) {
+      const step = next[1]!
+      const reply = /\bI(?:['’]ll| will| can)\b/.test(step)
+        ? ['Go ahead']
+        : NEXT_NEEDS_TEXT.test(step)
+          ? []
+          : NEXT_CHECK.test(step)
+            ? ['It worked', 'It didn’t work']
+            : NEXT_REPORT.test(step)
+              ? ['Done']
+              : []
+      reply.forEach(add)
+    }
 
     for (const s of sentences(plain(line))) {
       const pick = PICK.exec(s)
