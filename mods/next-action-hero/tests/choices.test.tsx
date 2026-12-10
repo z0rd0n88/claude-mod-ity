@@ -200,6 +200,41 @@ describe('the band', () => {
     await band.unmount()
   })
 
+  test('logs each reply with its buttons, and each click, one file per entry', async ($, on) => {
+    const files = new Map<string, string>()
+    on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/home/u' : undefined }))
+    on('clock.now', () => ({ value: Date.UTC(2026, 11, 10, 20, 22, 30, 5) }))
+    on('fs.write', (_, e) => {
+      files.set(e.path, e.text)
+      return { value: undefined }
+    })
+    on('turn.complete', () => ({ text: '' }))
+    on('prompt.submit', (_, e) => ({ text: e.text }))
+
+    await $.turn.complete({ answer: 'Start TPX now, or not now?', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await band.press({ key: 'choice-1' })
+    for (let i = 0; i < 50 && files.size < 2; i++) await Promise.resolve()
+    await band.unmount()
+
+    const dir = '/home/u/.claude/logs/next-action-hero/2026-12-10'
+    expect([...files.keys()]).toEqual([`${dir}/202230.005-t1-turn.json`, `${dir}/202230.005-t1-click.json`])
+    expect(JSON.parse(files.get(`${dir}/202230.005-t1-turn.json`)!)).toEqual({
+      at: '2026-12-10T20:22:30.005Z',
+      kind: 'turn',
+      turnId: 't1',
+      answer: 'Start TPX now, or not now?',
+      choices: ['Start TPX now', 'Not now'],
+    })
+    expect(JSON.parse(files.get(`${dir}/202230.005-t1-click.json`)!)).toEqual({
+      at: '2026-12-10T20:22:30.005Z',
+      kind: 'click',
+      turnId: 't1',
+      picked: 'Not now',
+      choices: ['Start TPX now', 'Not now'],
+    })
+  })
+
   test('draws nothing after an answer with no choices, or while Claude is working', async ($, on) => {
     on('turn.complete', () => ({ text: '' }))
     on('ui.render', (_, e) => {

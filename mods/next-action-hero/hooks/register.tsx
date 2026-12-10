@@ -5,6 +5,8 @@ import type { Choices } from '../types'
 
 // The choices Claude's last answer offered, each one the exact text a click sends.
 const choices = atom({ plugin: 'next-action-hero', key: 'choices' } as const, [] as Choices)
+// The turn those choices came from, so a click's log entry names the reply it answered.
+const shownFor = atom({ plugin: 'next-action-hero', key: 'turnId' } as const, '')
 
 const MAX = 8
 // A button shows its whole text, the exact prompt a click sends; a longer choice is dropped, never cut.
@@ -155,15 +157,40 @@ function fraktur(text: string): string {
   )
 }
 
+/**
+ * Writes one audit entry to <config dir>/logs/next-action-hero/<UTC day>/<time>-<turn>-<kind>.json.
+ * A file per entry: $.fs.write replaces a whole file, so one shared file would lose entries
+ * between concurrent sessions, and a day of replies could pass the 4 MiB write cap.
+ * A failed write is reported in the transcript and never blocks the turn or the click.
+ */
+async function audit($: EngineInterface, kind: 'turn' | 'click', turnId: string, entry: Record<string, unknown>): Promise<void> {
+  try {
+    const home = await $.env.get('HOME')
+    const dir = (await $.env.get('CLAUDE_CONFIG_DIR')) ?? (home ? `${home}/.claude` : undefined)
+    if (!dir) throw new Error('neither CLAUDE_CONFIG_DIR nor HOME is set')
+    const at = new Date(await $.clock.now()).toISOString()
+    const name = `${at.slice(11, 23).replace(/:/g, '')}-${turnId.replace(/[^\w-]/g, '_')}-${kind}.json`
+    await $.fs.write(`${dir}/logs/next-action-hero/${at.slice(0, 10)}/${name}`, `${JSON.stringify({ at, kind, turnId, ...entry }, null, 2)}\n`)
+  } catch (err) {
+    $.ui.log(`next-action-hero: audit log not written: ${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
 async function choose($: EngineInterface, text: string): Promise<void> {
+  const shown = await read($, choices)
+  const turnId = await read($, shownFor)
   await update($, choices, () => [])
+  await audit($, 'click', turnId, { picked: text, choices: shown })
   await $.prompt.submit({ text, asUser: true })
 }
 
 export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
-      await update($, choices, () => (e.reason === 'answer' ? findChoices(e.answer) : []))
+      const list = e.reason === 'answer' ? findChoices(e.answer) : []
+      await update($, choices, () => list)
+      await update($, shownFor, () => e.turnId)
+      if (e.reason === 'answer') await audit($, 'turn', e.turnId, { answer: e.answer, choices: list })
     }
     return next(e)
   })

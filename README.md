@@ -126,6 +126,56 @@ Or load it from a clone, in the `env` block of `~/.claude/settings.json`:
 
 It passes every footer render on with `next`, so `github-panel` and `compact-courier` still draw their buttons.
 
+## next-action-hero
+
+Buttons above the prompt for the replies Claude's last answer offered. A click sends that text as your prompt, as if you typed it. Labels are drawn in Fraktur, and the click sends the plain text. The buttons clear when you send anything, and stay hidden while Claude works. Drawn in the terminal and in the Desktop Code tab (a click seen live in Desktop on 2.1.332, 2026-12-10).
+
+| The answer has | Buttons |
+|---|---|
+| A closing either/or: "Read profiles next, or stop here for now?" | Read profiles next, Stop here for now |
+| A yes/no question: "Should I push it?" | Yes, No |
+| A pick: "Pick one: merge, rebase or squash." | merge, rebase, squash |
+| A list under a question or a decision line ("Still open:") | One per item; a long item becomes "Start with #12" |
+| A quoted reply: Say "push" and I'll push. | push |
+| Next: a step Claude offers to do ("I'll…") | Go ahead |
+| Next: a check ("check", "confirm", "try", "tell me if") | It worked, It didn't work |
+| Next: report when finished ("tell me when", "let me know") | Done |
+
+No buttons for: a Next: step that needs your own text ("paste the first failing line"), any other Next: instruction, a question with no ", or" in the middle of an answer, any choice over 160 characters, and anything in a code block. "Should I X, or Y?" gives X and Y, not Yes and No. At most 8 buttons.
+
+Install, at the Claude Code prompt:
+
+```
+/plugin install next-action-hero --marketplace z0rd0n88/claude-mod-ity
+```
+
+Or load it from a clone, in the `env` block of `~/.claude/settings.json`:
+
+```json
+"CLAUDE_CODE_PLUGIN_DIRS": "/path/to/claude-mod-ity/mods/next-action-hero"
+```
+
+To get a new version, run `claude plugin marketplace update <marketplace>` then `claude plugin update next-action-hero@<marketplace>`, and restart your sessions. The update installs only a new version number.
+
+### Audit log
+
+From 0.1.3, every answer and every click is written to its own JSON file, so you can check later whether the buttons fit:
+
+```
+~/.claude/logs/next-action-hero/<UTC day>/<HHMMSS.mmm>-<turn id>-turn.json
+~/.claude/logs/next-action-hero/<UTC day>/<HHMMSS.mmm>-<turn id>-click.json
+```
+
+`$CLAUDE_CONFIG_DIR` replaces `~/.claude` when it is set. A `turn` entry holds `at`, `turnId`, the whole `answer` and the `choices` drawn, an empty list included. A `click` entry holds `at`, `turnId` (the answer it replied to), `picked` and the `choices` that were shown. A typed reply is not logged. One file per entry means concurrent sessions never overwrite each other. A failed write prints one transcript line and never blocks the turn.
+
+Every answer and click goes in, with whole answers as they were written, so the log can hold anything a session showed. It stays on your machine. Nothing deletes it: remove a day's folder when you are done with it.
+
+Read a day, each answer next to what it offered and what was picked:
+
+```bash
+jq -c '{at, kind, choices, picked}' ~/.claude/logs/next-action-hero/2026-12-10/*.json
+```
+
 ## Themes
 
 A theme is a mod that sets how the Claude Desktop app looks, with `$.theme.set`: colors, a backdrop and the style of the conversation's rows. Themes live in `themes/`, apart from the mods in `mods/`, and install the same way. The terminal draws no theme.
