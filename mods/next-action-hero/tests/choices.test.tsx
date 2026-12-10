@@ -104,6 +104,31 @@ describe('findChoices', () => {
     expect(findChoices('Next: say “go\u202e” and I’ll start.')).toEqual(['go'])
   })
 
+  test('a closing “A, or B?” gets one button per option', () => {
+    expect(findChoices('Read profiles (vbe#1300) next, or stop here for now?')).toEqual(['Read profiles (vbe#1300) next', 'Stop here for now'])
+    expect(findChoices('Start TPX now, or not now?')).toEqual(['Start TPX now', 'Not now'])
+    expect(findChoices('Which outline next: TPX, or push alerts?')).toEqual(['TPX', 'Push alerts'])
+    expect(findChoices('Do signup/auth next on one form, or stop here for now?')).toEqual(['Do signup/auth next on one form', 'Stop here for now'])
+    expect(findChoices('Tests pass.\n\nMerge now, or wait for review?')).toEqual(['Merge now', 'Wait for review'])
+  })
+
+  test('a yes/no opener with “or” offers the two options, not Yes and No', () => {
+    expect(findChoices('Should I resolve the #1296 conflict with main, or leave it?')).toEqual(['Resolve the #1296 conflict with main', 'Leave it'])
+    expect(findChoices('Do you want me to merge it, or wait?')).toEqual(['Merge it', 'Wait'])
+  })
+
+  test('a closing “A, or B?” above a Links footer still counts', () => {
+    expect(findChoices('Start TPX now, or not now?\n\nLinks:\nvbe#1300 — https://x/1300\nvbe#1301 — https://x/1301')).toEqual(['Start TPX now', 'Not now'])
+  })
+
+  test('an “or” question that is not the closing line, has no “, or”, is too long, or sits in code gets nothing', () => {
+    expect(findChoices('Merge now, or wait?\n\nTests pass.')).toEqual([])
+    expect(findChoices('Why does this fail?')).toEqual([])
+    expect(findChoices(`${'very long option '.repeat(10)}, or stop?`)).toEqual([])
+    expect(findChoices('Done, or?')).toEqual([])
+    expect(findChoices('Tests pass.\n```\nMerge now, or wait?\n```')).toEqual([])
+  })
+
   test('a reply with no question or choices gets nothing', () => {
     const answer = [
       'Scores landed between 0.52 and 0.74.',

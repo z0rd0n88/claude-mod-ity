@@ -45,9 +45,33 @@ function splitOptions(s: string): string[] {
   return parts.length >= 2 && parts.every(p => p.split(' ').length <= 6) ? parts : []
 }
 
+/**
+ * The answer's closing "A, or B?" -> [A, B], or [] when it has none.
+ * Only the last sentence of the last line (above a Links: footer): a question mid-answer is prose.
+ * No word cap, unlike splitOptions: these options are whole replies ("Do signup/auth next on one form").
+ * The closing-line, "?" and ", or " checks keep prose out; MAX_CHARS keeps the button whole.
+ */
+function eitherOr(lines: string[]): string[] {
+  const kept = lines.map(l => l.trim()).filter(Boolean)
+  const links = kept.findLastIndex(l => /^links:$/i.test(l))
+  const last = (links > 0 ? kept[links - 1] : kept.at(-1)) ?? ''
+  const q = sentences(plain(last)).at(-1) ?? ''
+  if (!q.endsWith('?')) return []
+  const parts = q
+    .slice(0, -1)
+    .replace(/^.*:\s+/, '')
+    .replace(YES_NO, '')
+    .replace(/^\s*(?:me\s+)?to\s+/i, '')
+    .split(/,\s+or\s+/i)
+    .map(p => p.trim())
+  if (parts.length < 2 || parts.some(p => !p || p.length > MAX_CHARS)) return []
+  return parts.map(p => p[0]!.toUpperCase() + p.slice(1))
+}
+
 /** Every choice the answer offers, in reading order, de-duplicated. */
 export function findChoices(answer: string): string[] {
   const lines = answer.replace(/```[\s\S]*?```/g, '').split('\n')
+  const either = eitherOr(lines)
   const out: string[] = []
   const add = (s: string): void => {
     const t = plain(s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, ' '))
@@ -93,12 +117,14 @@ export function findChoices(answer: string): string[] {
       const pick = PICK.exec(s)
       const opts = pick ? splitOptions(pick[1]!) : []
       if (opts.length) opts.forEach(add)
-      else if (s.endsWith('?') && YES_NO.test(s)) {
+      // "Should I X, or Y?" offers X and Y, not Yes and No.
+      else if (s.endsWith('?') && YES_NO.test(s) && !(either.length && /,\s+or\s+/i.test(s))) {
         add('Yes')
         add('No')
       }
     }
   })
+  either.forEach(add)
   return out.slice(0, MAX)
 }
 
