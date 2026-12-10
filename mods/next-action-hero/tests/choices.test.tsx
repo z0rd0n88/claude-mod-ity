@@ -39,8 +39,18 @@ describe('findChoices', () => {
     expect(findChoices('Still open:\n- #12 needs your call.\n- how the logs should rotate.')).toEqual(['Start with #12', 'Start with item 2'])
   })
 
-  test('a "Next:" line gets a reply, never a copy of the line', () => {
-    expect(findChoices('Done.\n\nNext: run the migration on staging.')).toEqual(['Done'])
+  test('a Next: instruction that asks for no report gets nothing, never a copy of the line', () => {
+    expect(findChoices('Done.\n\nNext: run the migration on staging.')).toEqual([])
+  })
+
+  test('a Next: line asking you to check something gets It worked and It didn’t work', () => {
+    const answer = 'Next: to check the desktop Code tab yourself, after updating, ask any desktop session to reply "Merge now, or wait?" and look above the prompt for two buttons.'
+    expect(findChoices(answer)).toEqual(['It worked', 'It didn’t work'])
+    expect(findChoices('Next: run `npm run dev`, open `/login` and confirm the magic link signs you in.')).toEqual(['It worked', 'It didn’t work'])
+  })
+
+  test('a Next: line asking you to paste something gets nothing: the reply needs your text', () => {
+    expect(findChoices('Next: run `npm test` and paste the first failing line.')).toEqual([])
   })
 
   test('a Next: line naming what Claude will do gets Go ahead', () => {
@@ -104,6 +114,31 @@ describe('findChoices', () => {
     expect(findChoices('Next: say “go\u202e” and I’ll start.')).toEqual(['go'])
   })
 
+  test('a closing “A, or B?” gets one button per option', () => {
+    expect(findChoices('Read profiles (vbe#1300) next, or stop here for now?')).toEqual(['Read profiles (vbe#1300) next', 'Stop here for now'])
+    expect(findChoices('Start TPX now, or not now?')).toEqual(['Start TPX now', 'Not now'])
+    expect(findChoices('Which outline next: TPX, or push alerts?')).toEqual(['TPX', 'Push alerts'])
+    expect(findChoices('Do signup/auth next on one form, or stop here for now?')).toEqual(['Do signup/auth next on one form', 'Stop here for now'])
+    expect(findChoices('Tests pass.\n\nMerge now, or wait for review?')).toEqual(['Merge now', 'Wait for review'])
+  })
+
+  test('a yes/no opener with “or” offers the two options, not Yes and No', () => {
+    expect(findChoices('Should I resolve the #1296 conflict with main, or leave it?')).toEqual(['Resolve the #1296 conflict with main', 'Leave it'])
+    expect(findChoices('Do you want me to merge it, or wait?')).toEqual(['Merge it', 'Wait'])
+  })
+
+  test('a closing “A, or B?” above a Links footer still counts', () => {
+    expect(findChoices('Start TPX now, or not now?\n\nLinks:\nvbe#1300 — https://x/1300\nvbe#1301 — https://x/1301')).toEqual(['Start TPX now', 'Not now'])
+  })
+
+  test('an “or” question that is not the closing line, has no “, or”, is too long, or sits in code gets nothing', () => {
+    expect(findChoices('Merge now, or wait?\n\nTests pass.')).toEqual([])
+    expect(findChoices('Why does this fail?')).toEqual([])
+    expect(findChoices(`${'very long option '.repeat(10)}, or stop?`)).toEqual([])
+    expect(findChoices('Done, or?')).toEqual([])
+    expect(findChoices('Tests pass.\n```\nMerge now, or wait?\n```')).toEqual([])
+  })
+
   test('a reply with no question or choices gets nothing', () => {
     const answer = [
       'Scores landed between 0.52 and 0.74.',
@@ -163,6 +198,41 @@ describe('the band', () => {
     for (let i = 0; i < 50 && !sent.length; i++) await Promise.resolve()
     expect(sent).toEqual(['Close 18'])
     await band.unmount()
+  })
+
+  test('logs each reply with its buttons, and each click, one file per entry', async ($, on) => {
+    const files = new Map<string, string>()
+    on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/home/u' : undefined }))
+    on('clock.now', () => ({ value: Date.UTC(2026, 11, 10, 20, 22, 30, 5) }))
+    on('fs.write', (_, e) => {
+      files.set(e.path, e.text)
+      return { value: undefined }
+    })
+    on('turn.complete', () => ({ text: '' }))
+    on('prompt.submit', (_, e) => ({ text: e.text }))
+
+    await $.turn.complete({ answer: 'Start TPX now, or not now?', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await band.press({ key: 'choice-1' })
+    for (let i = 0; i < 50 && files.size < 2; i++) await Promise.resolve()
+    await band.unmount()
+
+    const dir = '/home/u/.claude/logs/next-action-hero/2026-12-10'
+    expect([...files.keys()]).toEqual([`${dir}/202230.005-t1-turn.json`, `${dir}/202230.005-t1-click.json`])
+    expect(JSON.parse(files.get(`${dir}/202230.005-t1-turn.json`)!)).toEqual({
+      at: '2026-12-10T20:22:30.005Z',
+      kind: 'turn',
+      turnId: 't1',
+      answer: 'Start TPX now, or not now?',
+      choices: ['Start TPX now', 'Not now'],
+    })
+    expect(JSON.parse(files.get(`${dir}/202230.005-t1-click.json`)!)).toEqual({
+      at: '2026-12-10T20:22:30.005Z',
+      kind: 'click',
+      turnId: 't1',
+      picked: 'Not now',
+      choices: ['Start TPX now', 'Not now'],
+    })
   })
 
   test('draws nothing after an answer with no choices, or while Claude is working', async ($, on) => {
