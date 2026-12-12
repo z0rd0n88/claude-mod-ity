@@ -70,7 +70,7 @@ This mod was called `band-divider`. Its `pattern` setting, which allowed several
 
 A GitHub navigator in a pane beside the chat, inside the terminal or Claude Desktop: issues and pull requests across every repository your account can reach. A `𝔊ℌ` mark sits in the prompt footer, beside the model name on Desktop, and toggles the pane on click. `/github` toggles it too.
 
-The pane has dropdowns for owner, repository, issues or pull requests, state, who is involved (assigned to me, created by me, mentions me, review requested from me) and sort order, plus a label field and a search field that take effect on Enter. Each row links to GitHub. **Details** shows the description as markdown with its author, dates, assignees and labels. **Show more** loads the next 30.
+The pane has dropdowns for owner, repository, issues or pull requests, state, who is involved (assigned to me, created by me, mentions me, review requested from me) and sort order, plus a label field and a search field that take effect on Enter. Each row links to GitHub. **Details** shows the description as markdown with its author, dates, assignees and labels. **Show more** loads the next 30. **Hide**, beside a picked repository, leaves it out of the dropdowns and searches in this and later sessions; **Hidden (N)** lists the hidden ones, each with **Show** to bring it back.
 
 Data comes from the GitHub CLI: `gh api user/repos` for the repository list and `gh search issues` or `gh search prs` for the rows. `gh` must be installed and logged in (`gh auth status`).
 

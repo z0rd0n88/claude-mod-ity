@@ -27,6 +27,10 @@ export type Item = {
 export type Nav = {
   /** Every repository the account can reach, as "owner/name". */
   repos: string[]
+  /** Repositories the person hid: left out of the lists and searches. Kept in `$.store` between sessions. */
+  hidden: string[]
+  /** The list of hidden repositories is shown instead of the items. */
+  showHidden?: boolean
   /** The owner shown; '*' is all of them. */
   owner: string
   /** The repository shown; '*' is all of the owner's. */
