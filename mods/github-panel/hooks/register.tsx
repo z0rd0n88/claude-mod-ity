@@ -9,10 +9,10 @@ const PAGE = 30
 const nav = atom(
   { plugin: 'github-panel', key: 'nav' } as const,
   {
-    repos: [], owner: ALL, repo: ALL, kind: 'issue', state: 'open', who: 'anyone', sort: 'updated',
+    repos: [], hidden: [], owner: ALL, repo: ALL, kind: 'issue', state: 'open', who: 'anyone', sort: 'updated',
     label: '', query: '', limit: PAGE, items: [], launched: {},
   } as Nav,
-  { shape: 'nav-1' },
+  { shape: 'nav-2' },
 )
 
 /** What the person can choose; a change to any of it starts a new search. */
@@ -20,7 +20,8 @@ type Choice = Pick<Nav, 'owner' | 'repo' | 'kind' | 'state' | 'who' | 'sort' | '
 const choiceOf = (n: Nav): string =>
   JSON.stringify([n.owner, n.repo, n.kind, n.state, n.who, n.sort, n.label, n.query, n.limit])
 const ownerOf = (repo: string): string => repo.slice(0, repo.indexOf('/'))
-const reposIn = (n: Nav): string[] => (n.owner === ALL ? n.repos : n.repos.filter(r => ownerOf(r) === n.owner))
+const visible = (n: Nav): string[] => n.repos.filter(r => !n.hidden.includes(r))
+const reposIn = (n: Nav): string[] => visible(n).filter(r => n.owner === ALL || ownerOf(r) === n.owner)
 
 // Text from GitHub and from child processes is drawn in a terminal: drop control characters (C0, C1)
 // and bidi overrides, so a title or label cannot move the cursor, recolor the screen or reorder what is read.
@@ -41,7 +42,9 @@ async function fetchRepos($: EngineInterface): Promise<void> {
   const ran = await $.process.run(['gh', 'api', 'user/repos', '--paginate', '--jq', '.[].full_name'], { timeoutMs: 30_000 })
   if (ran.exitCode !== 0) return fail($, ran)
   const repos = ran.stdout.split('\n').filter(Boolean).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))
-  await update($, nav, n => ({ ...n, repos }))
+  const kept = await $.store.get('hidden')
+  const hidden = Array.isArray(kept) ? kept.filter((r): r is string => typeof r === 'string') : []
+  await update($, nav, n => ({ ...n, repos, hidden }))
 }
 
 // The gh flags for the person's choices. Search text goes after "--", so it is never read as a flag.
@@ -110,6 +113,21 @@ async function choose($: EngineInterface, pick: Partial<Choice>): Promise<void> 
     return { ...m, limit: PAGE, items: [], open: undefined, confirm: undefined, fetchedAt: undefined }
   })
   await fetchItems($)
+}
+
+// Hide or show one repository, kept in the store so the next session leaves it out too.
+// Hiding returns to all repositories, and to all owners when the owner shown has none left.
+async function setHidden($: EngineInterface, repo: string, hide: boolean): Promise<void> {
+  const n = await read($, nav)
+  const hidden = hide ? [...new Set([...n.hidden, repo])] : n.hidden.filter(r => r !== repo)
+  await $.store.set('hidden', hidden)
+  await update($, nav, m => ({ ...m, hidden }))
+  // choose() with an owner also resets the repository to all
+  await choose($, hide ? { owner: reposIn({ ...n, hidden }).length > 0 ? n.owner : ALL } : {})
+}
+
+async function showHidden($: EngineInterface, showHidden: boolean): Promise<void> {
+  await update($, nav, n => ({ ...n, showHidden }))
 }
 
 // Who wrote comments (and, on a pull request, reviews and review comments) without owning, belonging to or
@@ -246,8 +264,25 @@ export const register: Register = on => {
       )
     }
 
-    const owners = [...new Set(n.repos.map(ownerOf))]
-      .sort((a, b) => n.repos.filter(r => ownerOf(r) === b).length - n.repos.filter(r => ownerOf(r) === a).length)
+    // The hidden repositories, each with Show, in place of the list
+    if (n.showHidden) {
+      return (
+        <Box flexDirection="column">
+          <Button key="back" onPress={() => void showHidden($, false)}>Back</Button>
+          {n.hidden.length === 0 && <Text dimColor>No hidden repositories.</Text>}
+          {n.hidden.map(r => (
+            <Box key={r} alignItems="center" gap={1}>
+              <Text>{r}</Text>
+              <Button key={`show:${r}`} onPress={() => void setHidden($, r, false)}>Show</Button>
+            </Box>
+          ))}
+        </Box>
+      )
+    }
+
+    const shownRepos = visible(n)
+    const owners = [...new Set(shownRepos.map(ownerOf))]
+      .sort((a, b) => shownRepos.filter(r => ownerOf(r) === b).length - shownRepos.filter(r => ownerOf(r) === a).length)
     const inOwner = reposIn(n)
     const states: { value: State; label: string }[] = pr
       ? [{ value: 'open', label: 'Open' }, { value: 'draft', label: 'Draft' }, { value: 'merged', label: 'Merged' }, { value: 'closed', label: 'Closed unmerged' }, { value: 'all', label: 'Any state' }]
@@ -270,16 +305,20 @@ export const register: Register = on => {
           options={[{ value: ALL, label: 'All owners' }, ...owners.map(o => ({ value: o }))]}
           onSelect={v => void choose($, { owner: v })}
         />
-        <Select
-          key="repo"
-          label="Repository"
-          value={n.repo}
-          options={[
-            { value: ALL, label: `All ${inOwner.length} repositories` },
-            ...inOwner.map(r => ({ value: r, label: n.owner === ALL ? r : r.slice(n.owner.length + 1) })),
-          ]}
-          onSelect={v => void choose($, { repo: v })}
-        />
+        <Box alignItems="center" gap={1}>
+          <Select
+            key="repo"
+            label="Repository"
+            value={n.repo}
+            options={[
+              { value: ALL, label: `All ${inOwner.length} repositories` },
+              ...inOwner.map(r => ({ value: r, label: n.owner === ALL ? r : r.slice(n.owner.length + 1) })),
+            ]}
+            onSelect={v => void choose($, { repo: v })}
+          />
+          {n.repo !== ALL && <Button key="hide" onPress={() => void setHidden($, n.repo, true)}>Hide</Button>}
+          {n.hidden.length > 0 && <Button key="hidden" onPress={() => void showHidden($, true)}>{`Hidden (${n.hidden.length})`}</Button>}
+        </Box>
         <Box alignItems="center" gap={1}>
           <Select
             key="kind"

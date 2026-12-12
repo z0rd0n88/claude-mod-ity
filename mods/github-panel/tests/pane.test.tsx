@@ -62,6 +62,7 @@ describe('github-panel', () => {
     on('session.start', ($, e) => ({ cwd: e.cwd }))
     on('ui.status', () => ({ value: undefined }))
     on('command.register', ($, e) => ({ value: { command: e.name } }))
+    on('store.get', () => ({ value: undefined })) // nothing hidden
     on('ui.open', ($, e) => {
       opened.push(e.id)
       return { value: { isPlaced: true } }
@@ -139,6 +140,7 @@ describe('github-panel', () => {
     on('session.start', ($, e) => ({ cwd: e.cwd }))
     on('ui.status', () => ({ value: undefined }))
     on('command.register', ($, e) => ({ value: { command: e.name } }))
+    on('store.get', () => ({ value: undefined })) // nothing hidden
     const calls: string[][] = []
     on('process.run', ($, e) => {
       calls.push([...e.argv])
@@ -246,5 +248,72 @@ describe('github-panel', () => {
     await pane.press({ key: 'task:acme/api#60' })
     await settle(() => launches().length === 2)
     expect(launches()[1]!.slice(-3)).toEqual(['acme/api', 'issue', '60'])
+  })
+
+  test('Hide takes a repository out of the lists and searches, across sessions; Show brings it back', async ($, on) => {
+    on('session.start', ($, e) => ({ cwd: e.cwd }))
+    on('ui.status', () => ({ value: undefined }))
+    on('command.register', ($, e) => ({ value: { command: e.name } }))
+    // the plugin's store, kept between sessions: what was hidden before this one started
+    const store: Record<string, unknown> = { hidden: ['acme/web'] }
+    on('store.get', ($, e) => ({ value: store[e.key] }))
+    on('store.set', ($, e) => {
+      store[e.key] = e.value
+      return { value: undefined }
+    })
+    const calls: string[][] = []
+    on('process.run', ($, e) => {
+      calls.push([...e.argv])
+      return answer([...e.argv])
+    })
+    const searches = () => searchesIn(calls)
+    const mount = () => $.ui.mount({ plugin: 'github-panel', surface: 'desktop', ...PANE })
+    const after = async (act: () => Promise<unknown>) => {
+      const before = searches().length
+      await act()
+      await settle(() => searches().length > before)
+      return searches().at(-1)!
+    }
+    const repoOptions = async (pane: Awaited<ReturnType<typeof mount>>) =>
+      JSON.stringify((await pane.find({ type: 'Select', key: 'repo' }))?.props?.options)
+
+    await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+    await settle(() => searches().length === 1)
+    // hidden in an earlier session: left out of the search and of the dropdown
+    expect(searches()[0]).toEqual(expect.arrayContaining(['acme/api', 'zed/solo']))
+    expect(searches()[0]).not.toContain('acme/web')
+    let pane = await mount()
+    expect(await repoOptions(pane)).not.toContain('acme/web')
+    expect(await repoOptions(pane)).toContain('All 2 repositories')
+    expect(await pane.find({ type: 'Button', key: 'hide' })).toBeUndefined() // nothing picked to hide
+
+    // Hide the one picked: back to all, the search and the dropdown drop it, the store keeps it
+    await after(() => pane.select({ key: 'repo', value: 'zed/solo' }))
+    await pane.unmount()
+    pane = await mount()
+    const argv = await after(() => pane.press({ key: 'hide' }))
+    expect(argv).not.toContain('zed/solo')
+    expect(argv).toContain('acme/api')
+    expect(store.hidden).toEqual(['acme/web', 'zed/solo'])
+    await pane.unmount()
+    pane = await mount()
+    expect((await pane.find({ type: 'Select', key: 'repo' }))?.props?.value).toBe('*')
+    // zed's only repository is hidden: zed leaves the owner list
+    expect(JSON.stringify((await pane.find({ type: 'Select', key: 'owner' }))?.props?.options)).not.toContain('zed')
+
+    // Hidden (2) lists them; Show puts one back
+    await pane.press({ key: 'hidden' })
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Text', text: 'acme/web' })).toBeDefined()
+    expect(await pane.find({ type: 'Text', text: 'zed/solo' })).toBeDefined()
+    await after(() => pane.press({ key: 'show:acme/web' }))
+    expect(store.hidden).toEqual(['zed/solo'])
+    expect(searches().at(-1)).toContain('acme/web')
+    await pane.press({ key: 'back' })
+    await pane.unmount()
+    pane = await mount()
+    expect(await repoOptions(pane)).toContain('acme/web')
+    expect(await pane.find({ type: 'Button', key: 'hidden', text: 'Hidden (1)' })).toBeDefined()
   })
 })
