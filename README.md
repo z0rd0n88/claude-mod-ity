@@ -133,15 +133,17 @@ Buttons above the prompt for the replies Claude's last answer offered. A click s
 | The answer has | Buttons |
 |---|---|
 | A closing either/or: "Read profiles next, or stop here for now?" | Read profiles next, Stop here for now |
-| A yes/no question: "Should I push it?" | Yes, No |
+| A yes/no question: "Should I push it?", or a closing "Have you copied the code?" | Yes, No |
 | A pick: "Pick one: merge, rebase or squash." | merge, rebase, squash |
-| A list under a question or a decision line ("Still open:") | One per item; a long item becomes "Start with #12" |
-| A quoted reply: Say "push" and I'll push. | push |
+| A list under a question, a decision line ("Still open:") or "Reply with the number" | One per item; a long item becomes "Start with #12", or its opening words |
+| Quoted replies: Say "push" and I'll push. Reply "keep" or "drop". | push; keep, drop |
 | Next: a step Claude offers to do ("I'll…") | Go ahead |
 | Next: a check ("check", "confirm", "try", "tell me if") | It worked, It didn't work |
-| Next: report when finished ("tell me when", "let me know") | Done |
+| Next: any other task ("restart that session") | Done |
 
-No buttons for: a Next: step that needs your own text ("paste the first failing line"), any other Next: instruction, a question with no ", or" in the middle of an answer, any choice over 160 characters, and anything in a code block. "Should I X, or Y?" gives X and Y, not Yes and No. At most 8 buttons.
+No buttons for: a Next: step that needs your own words ("paste the first failing line", "pick one", "reply with a name"), a question with no ", or" in the middle of an answer, any choice over 160 characters, and anything in a code block. "Should I X, or Y?" gives X and Y, not Yes and No; when Y is its own question ("…, or is that enough?") it gives Yes and No. At most 8 buttons.
+
+In the Desktop Code tab the band stays hidden when the app's next-step box (its `wrap_up` tool) shows its own buttons, so the two don't compete. In the terminal the band ends with "ctrl+x tab to pick": that key focuses the first button and Enter sends it. Both seen live on 2.1.332, 2026-12-13.
 
 Install, at the Claude Code prompt:
 

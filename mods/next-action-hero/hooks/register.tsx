@@ -7,6 +7,8 @@ import type { Choices } from '../types'
 const choices = atom({ plugin: 'next-action-hero', key: 'choices' } as const, [] as Choices)
 // The turn those choices came from, so a click's log entry names the reply it answered.
 const shownFor = atom({ plugin: 'next-action-hero', key: 'turnId' } as const, '')
+// Set when this turn gave Desktop's next-step box its own buttons.
+const boxed = atom({ plugin: 'next-action-hero', key: 'boxed' } as const, false)
 
 const MAX = 8
 // A button shows its whole text, the exact prompt a click sends; a longer choice is dropped, never cut.
@@ -14,17 +16,22 @@ const MAX_CHARS = 160
 
 // A yes/no question opens with one of these.
 const YES_NO = /^(?:should|shall|can|may) (?:i|we)\b|^(?:want|ok|okay) (?:me )?to\b|^(?:do|would) you (?:want|like)\b|^ready (?:for me )?to\b/i
+// The answer's closing question opens with one of these when it asks yes or no. Only the closing one: mid-answer they are prose.
+const CLOSING_YES_NO = /^(?:have|has|did|does|do|is|are|was|were) (?:you|it|they|the|this|that|these|those|both|all)\b/i
 // The words that lead an inline "pick A, B, or C". Not a bare "between": prose uses it for ranges.
-const PICK = /\b(?:pick|choose|select|decide)\b(?:\s+(?:one|one of|from|between))?\s*:?\s+(?:options?\s+)?(.+)$/i
-// Say "push" -> push. Not "says": that quotes something else.
-const SAY = /\bsay\s+["“]([^"”\n]{1,60})["”]/gi
+// "pick one, and I'll …" names no options.
+const PICK = /\b(?:pick|choose|select|decide)\b(?:\s+(?:one|one of|from|between))?\s*:?\s+(?:options?\s+)?(?!one\s*,)(.+)$/i
+// Say "push", or reply "keep", "drop" or "redact": each quote is a button. Not "says", and not "ask it to reply": those quote someone else.
+const SAY = /\b(?:say|(?<!\bto )reply|type)\s+((?:["“][^"”\n]{1,60}["”](?:\s*,)?\s*(?:or\s+)?)+)/gi
+const QUOTED = /["“]([^"”\n]{1,60})["”]/g
 const LIST_ITEM = /^\s*(?:[-*+•]|\d+[.)])\s+(.+)$/
 // A line that introduces the list under it as choices: it ends in ? or :, and a : line names a decision.
-const LIST_CUE = /\?\s*$|\b(?:options?|choose|pick|decide|decisions?|still open|waiting on you|your call)\b.*:\s*$/i
-// What a Next: step asks you to send back. Text you must type gets no button; a check gets its outcome; "tell me when" gets Done.
-const NEXT_NEEDS_TEXT = /\b(?:paste|send me|share|tell me (?:which|what|how))\b/i
+const LIST_CUE = /\?\s*$|\b(?:options?|choose|pick|decide|decisions?|still open|waiting on you|your call)\b.*:\s*$|\breply with (?:the|a) (?:number|letter)\b/i
+// What a Next: step asks you to send back. A pick or text you must type gets no button; a check gets its outcome; any other task gets Done.
+// A pick is tested before "I'll": "pick one, and I'll write it" waits on your pick. Pasting into a session is a task, pasting back is text.
+const NEXT_PICK = /\b(?:reply with|pick|choose)\b/i
+const NEXT_NEEDS_TEXT = /\b(?:paste (?:it|them|here|back|the (?:first|last|output|error|result|log))|send me|share|tell me (?:which|what|how))\b/i
 const NEXT_CHECK = /\b(?:check|look|confirm|verify|try|make sure|see (?:if|whether)|tell me (?:if|whether))\b/i
-const NEXT_REPORT = /\b(?:tell me|let me know)\b/i
 
 /** Markdown down to the words a person reads. */
 function plain(s: string): string {
@@ -57,11 +64,7 @@ function splitOptions(s: string): string[] {
  * No word cap, unlike splitOptions: these options are whole replies ("Do signup/auth next on one form").
  * The closing-line, "?" and ", or " checks keep prose out; MAX_CHARS keeps the button whole.
  */
-function eitherOr(lines: string[]): string[] {
-  const kept = lines.map(l => l.trim()).filter(Boolean)
-  const links = kept.findLastIndex(l => /^links:$/i.test(l))
-  const last = (links > 0 ? kept[links - 1] : kept.at(-1)) ?? ''
-  const q = sentences(plain(last)).at(-1) ?? ''
+function eitherOr(q: string): string[] {
   if (!q.endsWith('?')) return []
   const parts = q
     .slice(0, -1)
@@ -69,15 +72,35 @@ function eitherOr(lines: string[]): string[] {
     .replace(YES_NO, '')
     .replace(/^\s*(?:me\s+)?to\s+/i, '')
     .split(/,\s+or\s+/i)
-    .map(p => p.trim())
-  if (parts.length < 2 || parts.some(p => !p || p.length > MAX_CHARS)) return []
+    .map(p => p.trim().replace(/^(?:would you rather|do you want (?:me )?to|should i|shall i)\s+/i, ''))
+  // Not an option: a part with an unmatched bracket, cut from "(Yes, or Not now)"; a part with a comma, cut from "A, B, or C";
+  // a part that is its own question ("is a restart enough"). A first part may open "Do" or "Have" as an order: "Do signup next".
+  const open = (p: string): boolean => (p.match(/\(/g)?.length ?? 0) !== (p.match(/\)/g)?.length ?? 0)
+  const asks = (p: string, i: number): boolean =>
+    (i > 0 ? /^(?:is|are|was|were|do|does|did|can|could|will|would|should|has|have)\b/i : /^(?:is|are|was|were|does|did|can|could|will|would|should|has)\b/i).test(p)
+  if (parts.length < 2 || parts.some((p, i) => !p || p.length > MAX_CHARS || open(p) || p.includes(',') || asks(p, i))) return []
   return parts.map(p => p[0]!.toUpperCase() + p.slice(1))
+}
+
+/** The last sentence of the answer's last line, above a Links: footer. */
+function closingSentence(lines: string[]): string {
+  const kept = lines.map(l => l.trim()).filter(Boolean)
+  const links = kept.findLastIndex(l => /^links:$/i.test(l))
+  const last = (links > 0 ? kept[links - 1] : kept.at(-1)) ?? ''
+  return sentences(plain(last)).at(-1) ?? ''
+}
+
+/** A list sentence's opening words, up to its first clause break, when they fit a button: "Run the full local gate (…)" -> "Run the full local gate". */
+function opening(text: string): string | undefined {
+  const words = text.split(/[,(:;—]|\.(?:\s|$)/)[0]!.trim().split(/\s+/)
+  return words.length <= 6 && words[0] ? words.join(' ') : undefined
 }
 
 /** Every choice the answer offers, in reading order, de-duplicated. */
 export function findChoices(answer: string): string[] {
   const lines = answer.replace(/```[\s\S]*?```/g, '').split('\n')
-  const either = eitherOr(lines)
+  const closing = closingSentence(lines)
+  const either = eitherOr(closing)
   const out: string[] = []
   const add = (s: string): void => {
     const t = plain(s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, ' '))
@@ -104,39 +127,42 @@ export function findChoices(answer: string): string[] {
         // A short option is a reply as it stands; a sentence is a decision, so the reply picks it by its #ref.
         const text = plain(item[1]!)
         const ref = /[\w.-]*#\d+/.exec(text)?.[0]
-        const subject = /^((?:\S+\s+){0,7}?\S+)\s+(?:needs|is (?:still )?(?:waiting|open|up to)|awaits)\b/i.exec(text)?.[1]
+        const subject = /^((?:[^\s,()]+\s+){0,7}?[^\s,()]+)\s+(?:needs|is (?:still )?(?:waiting|open|up to)|awaits)\b/i.exec(text)?.[1]
         if (text.split(' ').length <= 6 && !/[.?!]$/.test(text)) add(text)
-        else add(`Start with ${ref ?? subject ?? `item ${itemNo}`}`)
+        else add(`Start with ${ref ?? subject ?? opening(text) ?? `item ${itemNo}`}`)
       }
       return
     }
     intro = ''
 
-    const said = [...line.matchAll(SAY)].map(m => m[1]!)
+    const said = [...line.matchAll(SAY)].flatMap(m => [...m[1]!.matchAll(QUOTED)].map(q => q[1]!))
     said.forEach(add)
 
     const next = /^\W*next\W*:\W*\s*(.+)$/i.exec(line)
     // A button is the user's reply, never Claude's line read back: approve Claude's step, or report how the user's went.
     if (next && !said.length && !/:\s*$/.test(line)) {
       const step = next[1]!
-      const reply = /\bI(?:['’]ll| will| can)\b/.test(step)
-        ? ['Go ahead']
-        : NEXT_NEEDS_TEXT.test(step)
-          ? []
-          : NEXT_CHECK.test(step)
-            ? ['It worked', 'It didn’t work']
-            : NEXT_REPORT.test(step)
-              ? ['Done']
-              : []
+      const reply = NEXT_PICK.test(step)
+        ? []
+        : /\bI(?:['’]ll| will| can)\b/.test(step)
+          ? ['Go ahead']
+          : NEXT_NEEDS_TEXT.test(step)
+            ? []
+            : NEXT_CHECK.test(step)
+              ? ['It worked', 'It didn’t work']
+              : ['Done']
       reply.forEach(add)
     }
 
     for (const s of sentences(plain(line))) {
       const pick = PICK.exec(s)
       const opts = pick ? splitOptions(pick[1]!) : []
+      // Past a lead-in: "Question for you: should I …?"
+      const q = s.replace(/^[^:]*:\s+/, '')
+      const yesNo = YES_NO.test(q) || (s === closing && CLOSING_YES_NO.test(q))
       if (opts.length) opts.forEach(add)
       // "Should I X, or Y?" offers X and Y, not Yes and No.
-      else if (s.endsWith('?') && YES_NO.test(s) && !(either.length && /,\s+or\s+/i.test(s))) {
+      else if (s.endsWith('?') && yesNo && !(either.length && /,\s+or\s+/i.test(s))) {
         add('Yes')
         add('No')
       }
@@ -185,9 +211,18 @@ async function choose($: EngineInterface, text: string): Promise<void> {
 }
 
 export const register: Register = on => {
+  // Desktop's next-step box (the app's wrap_up tool) draws its own buttons when it has actions; the band yields to it.
+  on('tool.call', async ($, e, next) => {
+    if (e.agentId === undefined && e.tool === 'mcp__ccd_turn__wrap_up' && e.actions?.length) {
+      await update($, boxed, () => true)
+    }
+    return next(e)
+  })
+
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
-      const list = e.reason === 'answer' ? findChoices(e.answer) : []
+      const list = e.reason === 'answer' && !(await read($, boxed)) ? findChoices(e.answer) : []
+      await update($, boxed, () => false)
       await update($, choices, () => list)
       await update($, shownFor, () => e.turnId)
       if (e.reason === 'answer') await audit($, 'turn', e.turnId, { answer: e.answer, choices: list })
@@ -204,7 +239,7 @@ export const register: Register = on => {
     const below = await next(e)
     const list = await read($, choices)
     if (!list.length || e.props.hasSurvey || e.props.isWorking) return below
-    const { Box, Button } = $.ui.resolve(e)
+    const { Box, Button, Text } = $.ui.resolve(e)
     return (
       <Box flexDirection="column">
         <Box flexWrap="wrap" gap={1}>
@@ -212,6 +247,8 @@ export const register: Register = on => {
             // Only the label is Fraktur; the click sends the plain choice.
             <Button key={`choice-${i}`} label={fraktur(c)} onPress={() => void choose($, c)} />
           ))}
+          {/* The terminal draws buttons as [ label ] with no sign they take focus. */}
+          {e.surface === 'terminal' && <Text dimColor>ctrl+x tab to pick</Text>}
         </Box>
         {below}
       </Box>
