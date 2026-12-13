@@ -34,13 +34,59 @@ describe('findChoices', () => {
     expect(findChoices('Which one?\n- merge\n- rebase')).toEqual(['merge', 'rebase'])
   })
 
-  test('a decision with no #ref is picked by its subject, else by its place in the list', () => {
+  test('a decision with no #ref is picked by its subject, else its opening words, else its place in the list', () => {
     expect(findChoices('Still open:\n- the logging option needs your pick.\n- #12 needs your call.')).toEqual(['Start with the logging option', 'Start with #12'])
-    expect(findChoices('Still open:\n- #12 needs your call.\n- how the logs should rotate.')).toEqual(['Start with #12', 'Start with item 2'])
+    expect(findChoices('Still open:\n- #12 needs your call.\n- how the logs should rotate.')).toEqual(['Start with #12', 'Start with how the logs should rotate'])
   })
 
-  test('a "Next:" line gets a reply, never a copy of the line', () => {
-    expect(findChoices('Done.\n\nNext: run the migration on staging.')).toEqual(['Done'])
+  // Session logs: "Done" on a plain Next: task was clicked 7 times in 3 weeks; the button is the report.
+  test('a Next: task gets Done, never a copy of the line', () => {
+    expect(findChoices('Merged.\n\nNext: run the migration on staging.')).toEqual(['Done'])
+    expect(findChoices('Next: restart that other session so it picks up the change.')).toEqual(['Done'])
+  })
+
+  test('a Next: line asking you to pick or type a reply gets nothing: the reply needs your words', () => {
+    expect(findChoices('Next: reply with a colour name, e.g. `cyan`.')).toEqual([])
+    expect(findChoices('Next: pick one, and I’ll write its brief.')).toEqual([])
+  })
+
+  test('a Next: task that pastes something somewhere gets Done; one that asks you what to change still lets Claude go ahead', () => {
+    expect(findChoices('Next: open a new session in vbe and paste the prompt above.')).toEqual(['Done'])
+    expect(findChoices('Next: start a new session, then tell me what looks off and I’ll adjust it.')).toEqual(['Go ahead'])
+  })
+
+  test('a quote after “need to say” is still a reply', () => {
+    expect(findChoices('It wakes me on the next change, so you don’t need to say "watch it" again.')).toEqual(['watch it'])
+  })
+
+  test('quoted replies after reply or type become buttons, every one of them', () => {
+    expect(findChoices('Next: reply "keep", "redact paths", or "drop the copy".')).toEqual(['keep', 'redact paths', 'drop the copy'])
+    expect(findChoices('Type “merge 12” to land it.')).toEqual(['merge 12'])
+  })
+
+  test('a numbered list under “reply with the number” is a choice', () => {
+    expect(findChoices('Whose review is this? Reply with the number.\n1. Ann\n2. Bo')).toEqual(['Ann', 'Bo'])
+  })
+
+  test('a closing have/did/does question gets Yes and No; the same mid-answer is prose', () => {
+    expect(findChoices('The login waits until 5:10. Have you copied the code?')).toEqual(['Yes', 'No'])
+    expect(findChoices('Does the header look right?')).toEqual(['Yes', 'No'])
+    expect(findChoices('Did it pass? It did: all 40 tests are green.')).toEqual([])
+  })
+
+  test('a list sentence is picked by its opening words, never a cut-off clause', () => {
+    const answer = 'Which one do you want?\n1. Run the full local gate (`scripts/gate.sh`, needs Docker).\n2. Run `./gradlew build` for this worktree, through the wrapper.'
+    expect(findChoices(answer)).toEqual(['Start with Run the full local gate', 'Start with Run ./gradlew build for this worktree'])
+  })
+
+  test('a Next: line asking you to check something gets It worked and It didn’t work', () => {
+    const answer = 'Next: to check the desktop Code tab yourself, after updating, ask any desktop session to reply "Merge now, or wait?" and look above the prompt for two buttons.'
+    expect(findChoices(answer)).toEqual(['It worked', 'It didn’t work'])
+    expect(findChoices('Next: run `npm run dev`, open `/login` and confirm the magic link signs you in.')).toEqual(['It worked', 'It didn’t work'])
+  })
+
+  test('a Next: line asking you to paste something gets nothing: the reply needs your text', () => {
+    expect(findChoices('Next: run `npm test` and paste the first failing line.')).toEqual([])
   })
 
   test('a Next: line naming what Claude will do gets Go ahead', () => {
@@ -104,6 +150,50 @@ describe('findChoices', () => {
     expect(findChoices('Next: say “go\u202e” and I’ll start.')).toEqual(['go'])
   })
 
+  test('a closing “A, or B?” gets one button per option', () => {
+    expect(findChoices('Read profiles (vbe#1300) next, or stop here for now?')).toEqual(['Read profiles (vbe#1300) next', 'Stop here for now'])
+    expect(findChoices('Start TPX now, or not now?')).toEqual(['Start TPX now', 'Not now'])
+    expect(findChoices('Which outline next: TPX, or push alerts?')).toEqual(['TPX', 'Push alerts'])
+    expect(findChoices('Do signup/auth next on one form, or stop here for now?')).toEqual(['Do signup/auth next on one form', 'Stop here for now'])
+    expect(findChoices('Tests pass.\n\nMerge now, or wait for review?')).toEqual(['Merge now', 'Wait for review'])
+  })
+
+  test('a yes/no opener with “or” offers the two options, not Yes and No', () => {
+    expect(findChoices('Should I resolve the #1296 conflict with main, or leave it?')).toEqual(['Resolve the #1296 conflict with main', 'Leave it'])
+    expect(findChoices('Do you want me to merge it, or wait?')).toEqual(['Merge it', 'Wait'])
+    expect(findChoices('Do you want me to take a screenshot, or would you rather try it yourself?')).toEqual(['Take a screenshot', 'Try it yourself'])
+  })
+
+  test('an “or” whose halves are questions gets Yes and No, not a question as a button', () => {
+    expect(findChoices('Do you want me to check anything else, or is a restart enough?')).toEqual(['Yes', 'No'])
+    expect(findChoices('Is the config what you want here, or something else?')).toEqual(['Yes', 'No'])
+  })
+
+  test('an “A, B, or C?” is not split into two buttons, one of them holding two options', () => {
+    expect(findChoices('What should I verify: a Gradle test, the Docker setup, or something else?')).toEqual([])
+  })
+
+  test('a yes/no question after a lead-in still gets Yes and No', () => {
+    expect(findChoices('I haven’t made that change. Question for you: should I open a small PR with it?')).toEqual(['Yes', 'No'])
+  })
+
+  test('“whichever you pick, …” is prose, not a pick', () => {
+    expect(findChoices('Whichever you pick, they’ll see your open PRs, branch names and the job list.')).toEqual([])
+  })
+
+  test('a closing “A, or B?” above a Links footer still counts', () => {
+    expect(findChoices('Start TPX now, or not now?\n\nLinks:\nvbe#1300 — https://x/1300\nvbe#1301 — https://x/1301')).toEqual(['Start TPX now', 'Not now'])
+  })
+
+  test('an “or” question that is not the closing line, has no “, or”, is too long, or sits in code gets nothing', () => {
+    expect(findChoices('Merge now, or wait?\n\nTests pass.')).toEqual([])
+    expect(findChoices('Why does this fail?')).toEqual([])
+    expect(findChoices(`${'very long option '.repeat(10)}, or stop?`)).toEqual([])
+    expect(findChoices('Done, or?')).toEqual([])
+    expect(findChoices('Tests pass.\n```\nMerge now, or wait?\n```')).toEqual([])
+    expect(findChoices('Should I rerun it once the key is exported (Yes, or Not now)?')).toEqual(['Yes', 'No'])
+  })
+
   test('a reply with no question or choices gets nothing', () => {
     const answer = [
       'Scores landed between 0.52 and 0.74.',
@@ -162,6 +252,67 @@ describe('the band', () => {
     await band.press({ key: 'choice-1' })
     for (let i = 0; i < 50 && !sent.length; i++) await Promise.resolve()
     expect(sent).toEqual(['Close 18'])
+    await band.unmount()
+  })
+
+  test('logs each reply with its buttons, and each click, one file per entry', async ($, on) => {
+    const files = new Map<string, string>()
+    on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/home/u' : undefined }))
+    on('clock.now', () => ({ value: Date.UTC(2026, 11, 10, 20, 22, 30, 5) }))
+    on('fs.write', (_, e) => {
+      files.set(e.path, e.text)
+      return { value: undefined }
+    })
+    on('turn.complete', () => ({ text: '' }))
+    on('prompt.submit', (_, e) => ({ text: e.text }))
+
+    await $.turn.complete({ answer: 'Start TPX now, or not now?', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await band.press({ key: 'choice-1' })
+    for (let i = 0; i < 50 && files.size < 2; i++) await Promise.resolve()
+    await band.unmount()
+
+    const dir = '/home/u/.claude/logs/next-action-hero/2026-12-10'
+    expect([...files.keys()]).toEqual([`${dir}/202230.005-t1-turn.json`, `${dir}/202230.005-t1-click.json`])
+    expect(JSON.parse(files.get(`${dir}/202230.005-t1-turn.json`)!)).toEqual({
+      at: '2026-12-10T20:22:30.005Z',
+      kind: 'turn',
+      turnId: 't1',
+      answer: 'Start TPX now, or not now?',
+      choices: ['Start TPX now', 'Not now'],
+    })
+    expect(JSON.parse(files.get(`${dir}/202230.005-t1-click.json`)!)).toEqual({
+      at: '2026-12-10T20:22:30.005Z',
+      kind: 'click',
+      turnId: 't1',
+      picked: 'Not now',
+      choices: ['Start TPX now', 'Not now'],
+    })
+  })
+
+  // Desktop's next-step box (the app's wrap_up tool) draws its own buttons; beside it the band got 8 clicks to the box's 103.
+  test('yields to Desktop’s next-step box when the turn gave it buttons, not when it gave only a recap', async ($, on) => {
+    on('turn.complete', () => ({ text: '' }))
+    on('tool.call', () => ({ result: { content: [] } }))
+
+    await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Fixed.', ask: 'Merge it?', actions: [{ label: 'Yes, merge' }] })
+    await $.turn.complete({ answer: 'Should I merge it?', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+    const boxed = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await boxed.find({ type: 'Button' })).toBeUndefined()
+    await boxed.unmount()
+
+    await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Fixed.' })
+    await $.turn.complete({ answer: 'Should I merge it?', durationMs: 1, isAborted: false, turnId: 't2', reason: 'answer' })
+    const alone = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await alone.find({ type: 'Button', key: 'choice-0' })).toBeDefined()
+    await alone.unmount()
+  })
+
+  test('on the terminal the band says how to reach its buttons', async ($, on) => {
+    on('turn.complete', () => ({ text: '' }))
+    await $.turn.complete({ answer: 'Should I push it?', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    expect(await band.find({ type: 'Text', text: 'ctrl+x tab to pick' })).toBeDefined()
     await band.unmount()
   })
 
