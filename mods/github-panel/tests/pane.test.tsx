@@ -18,22 +18,51 @@ const FOOTER = {
   props: { modes: ['focus'] },
 } as const
 
-const GH_JSON = JSON.stringify([
-  {
-    number: 60,
-    title: 'Verify iOS build on a Mac',
-    url: 'https://github.com/VistaMarkets/Flutter-mobile-app/issues/60',
-    updatedAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
-    repository: { nameWithOwner: 'VistaMarkets/Flutter-mobile-app' },
-  },
-])
+const row = (repo: string, number: number, title: string, more: Record<string, unknown> = {}) => ({
+  number,
+  title,
+  url: `https://github.com/${repo}/issues/${number}`,
+  updatedAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+  createdAt: '2026-11-02T10:00:00Z',
+  state: 'open',
+  author: { login: 'octocat' },
+  authorAssociation: 'OWNER',
+  assignees: [{ login: 'hubot' }],
+  labels: [{ name: 'bug' }],
+  commentsCount: 3,
+  body: '## Steps to reproduce\r\n\r\n1. Open the app',
+  repository: { nameWithOwner: repo },
+  ...more,
+})
+const ok = (stdout: string) => ({
+  value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
+})
+const settle = async (done: () => boolean) => {
+  for (let i = 0; i < 500 && !done(); i++) await Promise.resolve()
+}
+const searchesIn = (calls: string[][]) => calls.filter(c => c[0] === 'gh' && c[1] === 'search')
+// gh and the launcher, answered by argv
+const answer = (argv: string[]) => {
+  if (argv[0] === 'gh' && argv[1] === 'api' && argv[2] === 'user/repos') return ok('acme/web\nacme/api\nzed/solo\n')
+  // comments and reviews, as association<TAB>login: an outsider commented on acme/api#60, nobody elsewhere
+  if (argv[0] === 'gh' && argv[1] === 'api') return ok(argv[2] === 'repos/acme/api/issues/60/comments' ? 'OWNER\toctocat\nNONE\tmallory\n' : '')
+  if (argv[0] === 'gh' && argv[2] === 'prs') return ok(JSON.stringify([row('acme/web', 7, 'Bump the router', { isDraft: false })]))
+  if (argv[0] === 'gh' && argv.filter(a => a === '--repo').length === 1 && argv.includes('zed/solo')) {
+    const limit = Number(argv[argv.indexOf('--limit') + 1])
+    return ok(JSON.stringify(Array.from({ length: limit }, (_, i) => row('zed/solo', i + 1, `Solo ${i + 1}`, { author: { login: 'stranger' }, authorAssociation: 'NONE' }))))
+  }
+  // a title carrying a terminal escape and a bidi override, as anyone can file on a public repository
+  if (argv[0] === 'gh') return ok(JSON.stringify([row('acme/api', 60, 'Verify iOS build\u001b[2J on a Mac\u202e')]))
+  return ok('{"ok": true, "checkout": "/work/web", "attach": "tmux -L gh-task attach -t task-acme-web-pr-7"}\n')
+}
 
 describe('github-panel', () => {
-  test('/github and the footer mark toggle the pane; the pane lists gh issues', async ($, on) => {
+  test('/github and the footer mark toggle the pane; the pane browses repos and starts a task', async ($, on) => {
     const opened: string[] = []
     on('session.start', ($, e) => ({ cwd: e.cwd }))
     on('ui.status', () => ({ value: undefined }))
     on('command.register', ($, e) => ({ value: { command: e.name } }))
+    on('store.get', () => ({ value: undefined })) // nothing hidden
     on('ui.open', ($, e) => {
       opened.push(e.id)
       return { value: { isPlaced: true } }
@@ -48,16 +77,18 @@ describe('github-panel', () => {
       const { Text } = $.ui.resolve(e)
       return <Text key="engine">beneath</Text>
     })
-    let fetched = false
-    on('process.run', () => {
-      fetched = true
-      return { value: { exitCode: 0, stdout: GH_JSON, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    const calls: string[][] = []
+    on('process.run', ($, e) => {
+      calls.push([...e.argv])
+      return answer([...e.argv])
     })
-    await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+    const searches = () => searchesIn(calls)
+    const mount = () => $.ui.mount({ plugin: 'github-panel', surface: 'desktop', ...PANE })
 
-    // session.start kicked off one fetch in the background; let it settle
-    for (let i = 0; i < 200 && !fetched; i++) await Promise.resolve()
-    expect(fetched).toBe(true)
+    await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+    // session.start loads the repo list, then the open issues across all of them
+    await settle(() => searches().length === 1)
+    expect(searches()[0]).toEqual(expect.arrayContaining(['issues', '--repo', 'acme/api', 'acme/web', '--state', 'open']))
 
     const run = { origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } } as const
     await $.command.run({ command: 'github', args: '', ...run })
@@ -74,8 +105,215 @@ describe('github-panel', () => {
     await footer.press({ key: 'open-github' })
     expect(opened).toEqual([])
 
-    const pane = await $.ui.mount({ plugin: 'github-panel', surface: 'desktop', ...PANE })
+    let pane = await mount()
     expect(await pane.find({ type: 'Link', text: /#60 Verify iOS build/ })).toBeDefined()
-    expect(await pane.find({ type: 'Text', text: /Flutter-mobile-app/ })).toBeDefined()
+    expect(await pane.find({ type: 'Text', text: /acme\/api/ })).toBeDefined()
+
+    // Pick one repository: the next search names only that one
+    let before = searches().length
+    await pane.select({ key: 'repo', value: 'acme/web' })
+    await settle(() => searches().length > before)
+    expect(searches().at(-1)!.filter(a => a === '--repo')).toHaveLength(1)
+    expect(searches().at(-1)).toEqual(expect.arrayContaining(['issues', '--repo', 'acme/web']))
+
+    // Switch to pull requests
+    before = searches().length
+    await pane.select({ key: 'kind', value: 'pr' })
+    await settle(() => searches().length > before)
+    expect(searches().at(-1)![2]).toBe('prs')
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Link', text: /#7 Bump the router/ })).toBeDefined()
+
+    // Task hands the item to the bundled launcher: repo, kind and number only, never its text
+    await pane.press({ key: 'task:acme/web#7' })
+    await settle(() => calls.some(c => c.some(a => a.endsWith('/scripts/task-launch'))))
+    const launch = calls.find(c => c.some(a => a.endsWith('/scripts/task-launch')))!
+    expect(launch.slice(-3)).toEqual(['acme/web', 'pr', '7'])
+    await settle(() => false) // let the launcher's answer be written
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Text', text: /Started in \/work\/web/ })).toBeDefined()
+  })
+
+  test('owner, filters and search shape the gh query; Details shows the description; Show more raises the limit', async ($, on) => {
+    on('session.start', ($, e) => ({ cwd: e.cwd }))
+    on('ui.status', () => ({ value: undefined }))
+    on('command.register', ($, e) => ({ value: { command: e.name } }))
+    on('store.get', () => ({ value: undefined })) // nothing hidden
+    const calls: string[][] = []
+    on('process.run', ($, e) => {
+      calls.push([...e.argv])
+      return answer([...e.argv])
+    })
+    const searches = () => searchesIn(calls)
+    const mount = () => $.ui.mount({ plugin: 'github-panel', surface: 'desktop', ...PANE })
+    await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+    await settle(() => searches().length === 1)
+    let pane = await mount()
+    // Control and bidi-override characters in GitHub text never reach the drawing
+    expect((await pane.find({ type: 'Link', text: /#60 Verify iOS build/ }))?.text).not.toMatch(/[\u0000-\u001f\u202e]/)
+    // one act on the pane, then the gh search it caused
+    const after = async (act: () => Promise<unknown>) => {
+      const before = searches().length
+      await act()
+      await settle(() => searches().length > before)
+      return searches().at(-1)!
+    }
+    const pair = (argv: string[], flag: string) => argv[argv.indexOf(flag) + 1]
+
+    // An owner narrows the search to that owner's repositories
+    let argv = await after(() => pane.select({ key: 'owner', value: 'acme' }))
+    expect(argv).toEqual(expect.arrayContaining(['acme/api', 'acme/web']))
+    expect(argv).not.toContain('zed/solo')
+
+    // Pull request states: merged is a flag of its own; closed means closed and unmerged
+    await after(() => pane.select({ key: 'kind', value: 'pr' }))
+    argv = await after(() => pane.select({ key: 'state', value: 'merged' }))
+    expect(argv).toContain('--merged')
+    expect(argv).not.toContain('--state')
+    argv = await after(() => pane.select({ key: 'state', value: 'draft' }))
+    expect(argv).toEqual(expect.arrayContaining(['--state', 'open', '--draft']))
+    argv = await after(() => pane.select({ key: 'state', value: 'closed' }))
+    expect(pair(argv, '--state')).toBe('closed')
+    expect(argv.slice(-2)).toEqual(['--', 'is:unmerged'])
+
+    argv = await after(() => pane.select({ key: 'who', value: 'review' }))
+    expect(pair(argv, '--review-requested')).toBe('@me')
+    argv = await after(() => pane.select({ key: 'sort', value: 'comments' }))
+    expect(pair(argv, '--sort')).toBe('comments')
+    argv = await after(() => pane.input({ key: 'label', text: 'bug' }))
+    expect(pair(argv, '--label')).toBe('bug')
+    // Search words follow "--", one argument each: a leading dash is never read as a flag,
+    // and gh does not quote two words into an exact phrase
+    argv = await after(() => pane.input({ key: 'query', text: '-router  crash' }))
+    expect(argv.slice(-4)).toEqual(['--', '-router', 'crash', 'is:unmerged'])
+
+    // Back to issues: the pull-request-only choices fall away
+    argv = await after(() => pane.select({ key: 'kind', value: 'issue' }))
+    expect(argv[2]).toBe('issues')
+    expect(pair(argv, '--state')).toBe('closed')
+    expect(argv).not.toContain('--review-requested')
+    expect(argv).not.toContain('is:unmerged')
+    argv = await after(() => pane.select({ key: 'state', value: 'all' }))
+    expect(argv).not.toContain('--state')
+
+    // Details: the description as markdown, with who and when; Back returns to the list
+    await pane.unmount()
+    pane = await mount()
+    await pane.press({ key: 'details:acme/api#60' })
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Markdown', text: /Steps to reproduce\n\n1\. Open the app/ })).toBeDefined()
+    expect(await pane.find({ type: 'Text', text: /by octocat/ })).toBeDefined()
+    expect(await pane.find({ type: 'Text', text: /bug/ })).toBeDefined()
+    expect(await pane.find({ type: 'Button', key: 'task:acme/api#60' })).toBeDefined()
+    await pane.press({ key: 'back' })
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Link', text: /#60 Verify iOS build/ })).toBeDefined()
+
+    // A full page offers more; taking it asks gh for the next 30
+    await after(() => pane.select({ key: 'owner', value: 'zed' }))
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Link', text: /#30 Solo 30/ })).toBeDefined()
+    argv = await after(() => pane.press({ key: 'more' }))
+    expect(pair(argv, '--limit')).toBe('60')
+
+    // An outside author's item takes two presses: the job would act on their text unattended
+    const launches = () => calls.filter(c => c.some(a => a.endsWith('/scripts/task-launch')))
+    await pane.unmount()
+    pane = await mount()
+    await pane.press({ key: 'task:zed/solo#1' })
+    await settle(() => false)
+    expect(launches()).toHaveLength(0)
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Text', text: /stranger wrote here and is not a collaborator on zed\/solo/ })).toBeDefined()
+    await pane.press({ key: 'task:zed/solo#1' })
+    await settle(() => launches().length === 1)
+    expect(launches()[0]!.slice(-3)).toEqual(['zed/solo', 'issue', '1'])
+
+    // A collaborator's item with an outsider's comment takes two presses too
+    await after(() => pane.select({ key: 'owner', value: 'acme' }))
+    await pane.unmount()
+    pane = await mount()
+    await pane.press({ key: 'task:acme/api#60' })
+    await settle(() => false)
+    expect(launches()).toHaveLength(1)
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Text', text: /mallory wrote here and is not a collaborator on acme\/api/ })).toBeDefined()
+    await pane.press({ key: 'task:acme/api#60' })
+    await settle(() => launches().length === 2)
+    expect(launches()[1]!.slice(-3)).toEqual(['acme/api', 'issue', '60'])
+  })
+
+  test('Hide takes a repository out of the lists and searches, across sessions; Show brings it back', async ($, on) => {
+    on('session.start', ($, e) => ({ cwd: e.cwd }))
+    on('ui.status', () => ({ value: undefined }))
+    on('command.register', ($, e) => ({ value: { command: e.name } }))
+    // the plugin's store, kept between sessions: what was hidden before this one started
+    const store: Record<string, unknown> = { hidden: ['acme/web'] }
+    on('store.get', ($, e) => ({ value: store[e.key] }))
+    on('store.set', ($, e) => {
+      store[e.key] = e.value
+      return { value: undefined }
+    })
+    const calls: string[][] = []
+    on('process.run', ($, e) => {
+      calls.push([...e.argv])
+      return answer([...e.argv])
+    })
+    const searches = () => searchesIn(calls)
+    const mount = () => $.ui.mount({ plugin: 'github-panel', surface: 'desktop', ...PANE })
+    const after = async (act: () => Promise<unknown>) => {
+      const before = searches().length
+      await act()
+      await settle(() => searches().length > before)
+      return searches().at(-1)!
+    }
+    const repoOptions = async (pane: Awaited<ReturnType<typeof mount>>) =>
+      JSON.stringify((await pane.find({ type: 'Select', key: 'repo' }))?.props?.options)
+
+    await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+    await settle(() => searches().length === 1)
+    // hidden in an earlier session: left out of the search and of the dropdown
+    expect(searches()[0]).toEqual(expect.arrayContaining(['acme/api', 'zed/solo']))
+    expect(searches()[0]).not.toContain('acme/web')
+    let pane = await mount()
+    expect(await repoOptions(pane)).not.toContain('acme/web')
+    expect(await repoOptions(pane)).toContain('All 2 repositories')
+    expect(await pane.find({ type: 'Button', key: 'hide' })).toBeUndefined() // nothing picked to hide
+
+    // Hide the one picked: back to all, the search and the dropdown drop it, the store keeps it
+    await after(() => pane.select({ key: 'repo', value: 'zed/solo' }))
+    await pane.unmount()
+    pane = await mount()
+    const argv = await after(() => pane.press({ key: 'hide' }))
+    expect(argv).not.toContain('zed/solo')
+    expect(argv).toContain('acme/api')
+    expect(store.hidden).toEqual(['acme/web', 'zed/solo'])
+    await pane.unmount()
+    pane = await mount()
+    expect((await pane.find({ type: 'Select', key: 'repo' }))?.props?.value).toBe('*')
+    // zed's only repository is hidden: zed leaves the owner list
+    expect(JSON.stringify((await pane.find({ type: 'Select', key: 'owner' }))?.props?.options)).not.toContain('zed')
+
+    // Hidden (2) lists them; Show puts one back
+    await pane.press({ key: 'hidden' })
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Text', text: 'acme/web' })).toBeDefined()
+    expect(await pane.find({ type: 'Text', text: 'zed/solo' })).toBeDefined()
+    await after(() => pane.press({ key: 'show:acme/web' }))
+    expect(store.hidden).toEqual(['zed/solo'])
+    expect(searches().at(-1)).toContain('acme/web')
+    await pane.press({ key: 'back' })
+    await pane.unmount()
+    pane = await mount()
+    expect(await repoOptions(pane)).toContain('acme/web')
+    expect(await pane.find({ type: 'Button', key: 'hidden', text: 'Hidden (1)' })).toBeDefined()
   })
 })
