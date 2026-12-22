@@ -24,6 +24,7 @@ Reasons: bad_args · missing_tool · no_checkout · ambiguous_checkout · alread
 Env:     TASK_ROOTS   colon-separated dirs searched for checkouts, 3 levels deep (default: $HOME)
          TASK_SOCKET  tmux server name (default: gh-task)
          TASK_PINS    pin file (default: ~/.config/gh-task-launch/checkouts.tsv)
+         TASK_KEEP_ENV  colon-separated extra variable names passed to the job (the rest are dropped)
 Pin a checkout when two clones share a remote: one "owner/repo<TAB>/abs/path" per line.
 """
 import hashlib
@@ -43,6 +44,10 @@ SKIP_DIRS = {"node_modules", ".worktrees"}
 DEPTH = 3
 
 TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
+# The job's environment is an allowlist: what claude, gh, git and tmux need, and no other secrets this caller holds.
+ENV_KEEP = {"HOME", "PATH", "USER", "LOGNAME", "SHELL", "TERM", "COLORTERM", "LANG", "TZ", "TMPDIR", "TMUX_TMPDIR",
+            "SSH_AUTH_SOCK", "GH_TOKEN", "GITHUB_TOKEN", "GH_HOST", "GH_CONFIG_DIR", "CLAUDE_CONFIG_DIR"}
+ENV_KEEP_PREFIXES = ("LC_", "XDG_", "ANTHROPIC_", "CLAUDE_CODE_USE_")
 FLAGS = "--permission-mode auto"
 
 PROMPT = """Use the big-next-job skill in Run mode on this GitHub {what}: {url}
@@ -226,9 +231,11 @@ def main(argv):
         for heading, login, assoc, body in rows:
             f.write("\n## " + heading + " by " + login + " (" + assoc + ")\n\n" + quoted(body) + "\n")
 
-    # The tmux server keeps the environment it was started with, so start it clean of this caller's Claude session,
-    # and hand run-job's children the same permission mode through CLAUDE_FLAGS (-e reaches an already-running server).
-    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE") and k != "TMUX"}
+    # The tmux server keeps the environment it was started with, so start it with the allowlist only (TASK_KEEP_ENV
+    # adds names), and hand run-job's children the same permission mode through CLAUDE_FLAGS (-e reaches an
+    # already-running server).
+    keep = ENV_KEEP | {k for k in os.environ.get("TASK_KEEP_ENV", "").split(":") if k}
+    env = {k: v for k, v in os.environ.items() if k in keep or k.startswith(ENV_KEEP_PREFIXES)}
     r = subprocess.run(tmux + ["new-session", "-d", "-s", name, "-c", path, "-e", "CLAUDE_FLAGS=" + FLAGS,
                                "claude " + FLAGS + " " + shlex.quote(prompt)],
                        env=env, capture_output=True, text=True)

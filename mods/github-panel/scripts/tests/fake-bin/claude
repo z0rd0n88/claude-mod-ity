@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
 # Stand-in for `claude` in tests/run.sh: records where it ran, its argv and environment, then idles like a session would.
-{ pwd; printf '%s\n' "$#" "$@"; echo "FLAGS=${CLAUDE_FLAGS-unset}"; env | grep '^CLAUDE' | grep -vc '^CLAUDE_FLAGS=' ; } > "$FAKE_OUT"
+{ pwd; printf '%s\n' "$#" "$@"; echo "PLANT=${SECRET_PLANT-unset} GH=${GH_TOKEN-unset}"; echo "FLAGS=${CLAUDE_FLAGS-unset}"
+  env | grep '^CLAUDE' | grep -vc '^CLAUDE_FLAGS=' ; } > "$FAKE_OUT"
 sleep "${FAKE_SLEEP:-20}"

@@ -6,7 +6,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 LAUNCH="$HERE/../task-launch"
 WORK=$(mktemp -d)
 export TMUX_TMPDIR="$WORK/tmux" TASK_ROOTS="$WORK/home" TASK_PINS="$WORK/pins.tsv" FAKE_OUT="$WORK/fake.out"
-export FAKE_GH="$WORK/gh" XDG_CACHE_HOME="$WORK/cache"
+export FAKE_GH="$WORK/gh" XDG_CACHE_HOME="$WORK/cache" TASK_KEEP_ENV="FAKE_OUT:FAKE_SLEEP"
+export SECRET_PLANT=leaked GH_TOKEN=gh-test-token   # one secret the job must not get, one it needs
 export PATH="$HERE/fake-bin:$PATH" CLAUDE_CODE_FAKE_PARENT=1
 mkdir -p "$TMUX_TMPDIR" "$FAKE_GH"   # fake gh: rename lookups find nothing; items come from fixtures, offline
 unset TMUX
@@ -103,6 +104,7 @@ grep -q 'Steps: run make' "$SNAP" && grep -q 'by octocat (OWNER)' "$SNAP" && ok 
 ! grep -q '^# Fix the build' "$SNAP" && grep -q '^> Fix the build' "$SNAP" && ok "the title is quoted text, not a heading" || bad "title quoting"
 [ "$(tail -n 2 "$FAKE_OUT" | head -n 1)" = "FLAGS=--permission-mode auto" ] && ok "run-job's children get auto mode through CLAUDE_FLAGS" || bad "CLAUDE_FLAGS"
 [ "$(tail -n 1 "$FAKE_OUT")" = 0 ] && ok "the caller's other CLAUDE* vars are scrubbed" || bad "env scrub"
+grep -qx 'PLANT=unset GH=gh-test-token' "$FAKE_OUT" && ok "the job gets gh's token but no other secret" || bad "env allowlist"
 run acme/sandbox issue 12;             expect "a second press while it runs is refused" 0 already_running
 
 echo "$pass passed, $fail failed"
