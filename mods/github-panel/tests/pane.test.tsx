@@ -44,8 +44,6 @@ const searchesIn = (calls: string[][]) => calls.filter(c => c[0] === 'gh' && c[1
 // gh and the launcher, answered by argv
 const answer = (argv: string[]) => {
   if (argv[0] === 'gh' && argv[1] === 'api' && argv[2] === 'user/repos') return ok('acme/web\nacme/api\nzed/solo\n')
-  // comments and reviews, as association<TAB>login: an outsider commented on acme/api#60, nobody elsewhere
-  if (argv[0] === 'gh' && argv[1] === 'api') return ok(argv[2] === 'repos/acme/api/issues/60/comments' ? 'OWNER\toctocat\nNONE\tmallory\n' : '')
   if (argv[0] === 'gh' && argv[2] === 'prs') return ok(JSON.stringify([row('acme/web', 7, 'Bump the router', { isDraft: false })]))
   if (argv[0] === 'gh' && argv.filter(a => a === '--repo').length === 1 && argv.includes('zed/solo')) {
     const limit = Number(argv[argv.indexOf('--limit') + 1])
@@ -53,6 +51,12 @@ const answer = (argv: string[]) => {
   }
   // a title carrying a terminal escape and a bidi override, as anyone can file on a public repository
   if (argv[0] === 'gh') return ok(JSON.stringify([row('acme/api', 60, 'Verify iOS build\u001b[2J on a Mac\u202e')]))
+  // The launcher refuses text by outsiders not named in --accept: stranger wrote zed/solo#1, mallory commented on acme/api#60
+  const accepted = argv.includes('--accept') ? argv[argv.indexOf('--accept') + 1]!.split(',') : []
+  const [repo, , n] = argv.slice(-3)
+  const outside = ({ 'zed/solo#1': ['stranger'], 'acme/api#60': ['mallory'] } as Record<string, string[]>)[`${repo}#${n}`] ?? []
+  const names = outside.filter(x => !accepted.includes(x))
+  if (names.length) return ok(JSON.stringify({ ok: false, reason: 'outside_voice', detail: 'outside', names }) + '\n')
   return ok('{"ok": true, "checkout": "/work/web", "attach": "tmux -L gh-task attach -t task-acme-web-pr-7"}\n')
 }
 
@@ -221,33 +225,39 @@ describe('github-panel', () => {
     argv = await after(() => pane.press({ key: 'more' }))
     expect(pair(argv, '--limit')).toBe('60')
 
-    // An outside author's item takes two presses: the job would act on their text unattended
+    // The launcher refuses an outside author's item and names them; the second press accepts exactly those names
     const launches = () => calls.filter(c => c.some(a => a.endsWith('/scripts/task-launch')))
     await pane.unmount()
     pane = await mount()
     await pane.press({ key: 'task:zed/solo#1' })
+    await settle(() => launches().length === 1)
+    expect(launches()[0]).not.toContain('--accept')
     await settle(() => false)
-    expect(launches()).toHaveLength(0)
     await pane.unmount()
     pane = await mount()
     expect(await pane.find({ type: 'Text', text: /stranger wrote here and is not a collaborator on zed\/solo/ })).toBeDefined()
     await pane.press({ key: 'task:zed/solo#1' })
-    await settle(() => launches().length === 1)
-    expect(launches()[0]!.slice(-3)).toEqual(['zed/solo', 'issue', '1'])
+    await settle(() => launches().length === 2)
+    expect(launches()[1]!.slice(-5)).toEqual(['--accept', 'stranger', 'zed/solo', 'issue', '1'])
+    await settle(() => false)
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Text', text: /Started in \/work\/web/ })).toBeDefined()
 
     // A collaborator's item with an outsider's comment takes two presses too
     await after(() => pane.select({ key: 'owner', value: 'acme' }))
     await pane.unmount()
     pane = await mount()
     await pane.press({ key: 'task:acme/api#60' })
+    await settle(() => launches().length === 3)
+    expect(launches()[2]).not.toContain('--accept')
     await settle(() => false)
-    expect(launches()).toHaveLength(1)
     await pane.unmount()
     pane = await mount()
     expect(await pane.find({ type: 'Text', text: /mallory wrote here and is not a collaborator on acme\/api/ })).toBeDefined()
     await pane.press({ key: 'task:acme/api#60' })
-    await settle(() => launches().length === 2)
-    expect(launches()[1]!.slice(-3)).toEqual(['acme/api', 'issue', '60'])
+    await settle(() => launches().length === 4)
+    expect(launches()[3]!.slice(-5)).toEqual(['--accept', 'mallory', 'acme/api', 'issue', '60'])
   })
 
   test('Hide takes a repository out of the lists and searches, across sessions; Show brings it back', async ($, on) => {

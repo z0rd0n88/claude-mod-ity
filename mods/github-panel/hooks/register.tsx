@@ -12,7 +12,7 @@ const nav = atom(
     repos: [], hidden: [], owner: ALL, repo: ALL, kind: 'issue', state: 'open', who: 'anyone', sort: 'updated',
     label: '', query: '', limit: PAGE, items: [], launched: {},
   } as Nav,
-  { shape: 'nav-2' },
+  { shape: 'nav-3' },
 )
 
 /** What the person can choose; a change to any of it starts a new search. */
@@ -30,8 +30,6 @@ const clean = (s: string): string => s.replace(HIDDEN, ' ').trim()
 // Markdown takes tab and newline as its only control characters
 const cleanBody = (s: string): string =>
   s.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f‪-‮⁦-⁩]/g, '')
-// Authors whose text an unattended job may read without a second press
-const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR']
 
 async function fail($: EngineInterface, ran: { exitCode: number; stderr: string }): Promise<void> {
   await update($, nav, n => ({ ...n, error: clean(ran.stderr) || `gh exited ${ran.exitCode}` }))
@@ -67,7 +65,7 @@ function searchArgv(n: Nav): string[] {
     ...scope.flatMap(r => ['--repo', r]),
     ...flags,
     '--sort', n.sort, '--limit', String(n.limit),
-    '--json', `number,title,repository,url,updatedAt,createdAt,state,author,authorAssociation,assignees,labels,commentsCount,body${pr ? ',isDraft' : ''}`,
+    '--json', `number,title,repository,url,updatedAt,createdAt,state,author,assignees,labels,commentsCount,body${pr ? ',isDraft' : ''}`,
     ...(words.length ? ['--', ...words] : []),
   ]
 }
@@ -79,14 +77,13 @@ async function fetchItems($: EngineInterface): Promise<void> {
   if (ran.exitCode !== 0) return fail($, ran)
   type Row = {
     number: number; title: string; url: string; updatedAt: string; createdAt: string; state: string; isDraft?: boolean
-    author?: { login?: string }; authorAssociation?: string; assignees?: { login: string }[]; labels?: { name: string }[]
+    author?: { login?: string }; assignees?: { login: string }[]; labels?: { name: string }[]
     commentsCount?: number; body?: string; repository: { nameWithOwner: string }
   }
   const items: Item[] = (JSON.parse(ran.stdout) as Row[]).map(r => ({
     number: r.number, title: clean(r.title), url: r.url, updatedAt: r.updatedAt, createdAt: r.createdAt,
     repo: clean(r.repository.nameWithOwner), state: clean(r.state), isDraft: r.isDraft === true,
     author: clean(r.author?.login ?? '') || 'unknown',
-    trusted: TRUSTED.includes(r.authorAssociation ?? ''),
     assignees: (r.assignees ?? []).map(a => clean(a.login)),
     labels: (r.labels ?? []).map(l => clean(l.name)),
     comments: r.commentsCount ?? 0,
@@ -130,51 +127,31 @@ async function showHidden($: EngineInterface, showHidden: boolean): Promise<void
   await update($, nav, n => ({ ...n, showHidden }))
 }
 
-// Who wrote comments (and, on a pull request, reviews and review comments) without owning, belonging to or
-// collaborating on the repository. A list that cannot be read counts as an outside voice: fail closed.
-async function outsideVoices($: EngineInterface, item: Item, kind: Kind): Promise<string[]> {
-  const at = `repos/${item.repo}`
-  const lists = [`${at}/issues/${item.number}/comments`]
-  if (kind === 'pr') lists.push(`${at}/pulls/${item.number}/reviews`, `${at}/pulls/${item.number}/comments`)
-  const names: string[] = []
-  for (const list of lists) {
-    const ran = await $.process.run(
-      ['gh', 'api', list, '--paginate', '--jq', '.[] | "\\(.author_association)\\t\\(.user.login)"'],
-      { timeoutMs: 30_000 },
-    )
-    if (ran.exitCode !== 0) return ['someone whose comments could not be read']
-    for (const line of ran.stdout.split('\n').filter(Boolean)) {
-      const [association = '', login = 'unknown'] = line.split('\t')
-      if (!TRUSTED.includes(association)) names.push(clean(login))
-    }
-  }
-  return names
-}
-
 // Hands one item to the big-next-job skill through the bundled launcher: repo, kind and number, never its text.
+// The launcher reads the item's text, refuses when anyone outside the repository wrote some of it, and saves
+// the text it checked for the job. A second press passes the names it gave, so text from anyone new is refused again.
 async function launch($: EngineInterface, item: Item, kind: Kind): Promise<void> {
   const id = `${item.repo}#${item.number}`
   const say = (text: string) => update($, nav, n => ({ ...n, launched: { ...n.launched, [id]: clean(text) } }))
-  // The job reads the item unattended: its body, its comments and, on a pull request, its reviews.
-  // Text from anyone outside the repository takes a second, deliberate press.
-  if ((await read($, nav)).confirm !== id) {
-    const names = [...new Set([...(item.trusted ? [] : [item.author]), ...(await outsideVoices($, item, kind))])]
-    if (names.length > 0) {
-      await update($, nav, n => ({ ...n, confirm: id }))
-      return void (await say(`Not started: ${names.join(', ')} wrote here and ${names.length > 1 ? 'are not collaborators' : 'is not a collaborator'} on ${item.repo}. The job would act on that text unattended. Press Task again to start anyway.`))
-    }
-  }
+  const { confirm } = await read($, nav)
+  const accept = confirm?.id === id ? confirm.names : []
   await update($, nav, n => ({ ...n, confirm: undefined }))
   await say('Starting')
   try {
     const ran = await $.process.run(
-      ['python3', `${$.plugin.root}/scripts/task-launch`, item.repo, kind, String(item.number)],
+      ['python3', `${$.plugin.root}/scripts/task-launch`, ...(accept.length ? ['--accept', accept.join(',')] : []),
+        item.repo, kind, String(item.number)],
       { timeoutMs: 120_000 },
     )
-    type Answer = { ok: boolean; checkout?: string; attach?: string; reason?: string; detail?: string }
+    type Answer = { ok: boolean; checkout?: string; attach?: string; reason?: string; detail?: string; names?: string[] }
     const line = ran.stdout.trim().split('\n').pop() ?? ''
     if (!line.startsWith('{')) return void (await say(ran.stderr.trim() || `launcher exited ${ran.exitCode}`))
     const a = JSON.parse(line) as Answer
+    const names = (a.names ?? []).map(clean).filter(Boolean)
+    if (a.reason === 'outside_voice' && names.length > 0) {
+      await update($, nav, n => ({ ...n, confirm: { id, names } }))
+      return void (await say(`Not started: ${names.join(', ')} wrote here and ${names.length > 1 ? 'are not collaborators' : 'is not a collaborator'} on ${item.repo}. The job would act on that text unattended. Press Task again to start anyway.`))
+    }
     await say(a.ok ? `Started in ${a.checkout}. Watch: ${a.attach}` : `Not started (${a.reason}): ${a.detail}`)
   } catch (err) {
     await say(`Launcher failed: ${err instanceof Error ? err.message : String(err)}`)
