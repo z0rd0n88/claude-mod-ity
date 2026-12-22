@@ -25,10 +25,11 @@ What each mod does for a user, and how to prove it in a real terminal session. R
 ## Features
 
 - [next-action-hero](next-action-hero.md): buttons for the choices in Claude's last reply.
-- [github-panel](github-panel.md): a pane listing the GitHub issues assigned to you.
 - [compact-courier](compact-courier.md): a button that compacts the session with a detailed summary.
 
 ## Not mapped
 
 - `mod-divider` draws no line on Claude Code 2.1.323 and later ([#10](https://github.com/z0rd0n88/claude-mod-ity/issues/10)). `/mod-divider` still answers.
 - The themes `erowid` and `y2chaos` draw only in Claude Desktop.
+- `github-panel`: its steps come with the navigator ([#26](https://github.com/z0rd0n88/claude-mod-ity/pull/26)), which replaces the issues pane.
+- `github-panel`: its steps come with the navigator ([#26](https://github.com/z0rd0n88/claude-mod-ity/pull/26)), which replaces the issues pane.

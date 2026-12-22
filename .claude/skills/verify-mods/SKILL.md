@@ -48,7 +48,6 @@ Read-only. It exits 1 unless Claude is running with an empty prompt box and no s
 Read the [feature map](features/README.md) for the baseline every recipe starts from, then follow the file for your mod:
 
 - [next-action-hero](features/next-action-hero.md): choice buttons above the prompt
-- [github-panel](features/github-panel.md): the issues pane
 - [compact-courier](features/compact-courier.md): the Compact button
 
 When you add or change something a user sees in a mod, update its file here in the same PR.
@@ -92,9 +91,8 @@ It ends only this run's tmux server and keeps the evidence. Run it after a faile
 
 ## Desktop
 
-Ask the user to look, or read what the mod leaves behind. Claude cannot be given control of the Claude app's window.
+Ask the user to look, or read what the mod leaves behind.
 
-- Desktop reads `CLAUDE_CODE_PLUGIN_DIRS` only from the user's own `~/.claude/settings.json`; a project settings file is ignored.
 - Only Desktop has the next-step box (`mcp__ccd_turn__wrap_up`) and themes.
 - [`docs/desktop-slots.md`](../../../docs/desktop-slots.md) says which slots Desktop draws.
 
