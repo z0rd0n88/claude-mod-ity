@@ -57,6 +57,12 @@ run --dry-run acme/twin pr 4
 printf 'acme/inner\t%s\n' "$WORK/home/b/twin" >> "$TASK_PINS"
 run --dry-run acme/inner issue 3;      expect "a pin to a clone of another repo is refused" 0 no_checkout
 sed -i '$d' "$TASK_PINS"
+clone "$WORK/home/c/alias" git@github.com-work:acme/alias.git; item acme/alias issues 2 OWNER octocat
+printf 'acme/alias\t%s\n' "$WORK/home/c/alias" >> "$TASK_PINS"
+run --dry-run acme/alias issue 2
+[ "$RC" = 0 ] && [ "$(field ok)" = True ] && ok "a pin to a clone with an SSH host alias remote is accepted" || bad "alias pin"
+printf 'acme/nogit\t%s\n' "$WORK/home/c" >> "$TASK_PINS"; item acme/nogit issues 2 OWNER octocat
+run --dry-run acme/nogit issue 2;      expect "a pin to a folder that is not a clone is refused" 0 no_checkout
 clone "$WORK/home/Projects/spoof" https://notgithub.com/acme/spoof.git; item acme/spoof issues 1 OWNER octocat
 run --dry-run acme/spoof issue 1;      expect "a remote on another host that ends in github.com is not a clone" 0 no_checkout
 clone "$WORK/home/Projects/spoof2" https://evil.example/github.com/acme/spoof2.git; item acme/spoof2 issues 1 OWNER octocat

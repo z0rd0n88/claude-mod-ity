@@ -149,9 +149,12 @@ def find_checkout(target, roots, pins):
             for line in f:
                 parts = line.rstrip("\n").split("\t")
                 if len(parts) == 2 and parts[0].lower() == want:
-                    # A pin is checked like a found clone, so a typo cannot start a job in another repository
-                    o = origin(parts[1]) if os.path.isdir(parts[1]) else None
-                    if not o or (o.lower() != want and not renamed_to(o, want)):
+                    # A pin must be a clone, and one whose GitHub remote names this repo (or its old name). A
+                    # remote the pattern cannot read, such as an SSH host alias, is what pins are for: accepted.
+                    got = subprocess.run(["git", "-C", parts[1], "remote", "get-url", "origin"], capture_output=True,
+                                         text=True) if os.path.isdir(parts[1]) else None
+                    o = origin(parts[1]) if got and got.returncode == 0 else None
+                    if not got or got.returncode != 0 or (o and o.lower() != want and not renamed_to(o, want)):
                         refuse("no_checkout", "pinned path " + parts[1] + " is not a clone of " + target
                                + " (origin: " + (o or "none") + ")")
                     return [parts[1]]
