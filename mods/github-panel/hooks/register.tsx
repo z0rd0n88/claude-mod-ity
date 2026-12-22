@@ -108,7 +108,9 @@ async function fetchItems($: EngineInterface): Promise<void> {
   const scope = scopeOf(asked)
   // Nothing in scope (every repository hidden, or none reachable) is an answer, not a wait
   if (scope.length === 0) {
-    await update($, nav, n => (choiceOf(n) === choiceOf(asked) ? { ...n, items: [], fetchedAt: new Date().toISOString() } : n))
+    await update($, nav, n =>
+      choiceOf(n) === choiceOf(asked) ? { ...n, items: [], error: undefined, fetchedAt: new Date().toISOString() } : n,
+    )
     return
   }
   type Row = {
