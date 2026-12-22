@@ -106,26 +106,6 @@ The command is queued like a typed one, so a click mid-turn compacts when the tu
 
 `github-panel` (0.1.1 and later) draws the same footer slot and passes it on with `next`, so both buttons draw in either load order (seen live in Desktop, 2026-11-20).
 
-## fraktur-footer
-
-Draws the prompt footer's mode labels (`focus`, `memory paused`) in the same Fraktur letters as the GH and Compact buttons: `𝔣𝔬𝔠𝔲𝔰`. The labels are rewritten before the engine draws them, so each shows once, in place. Digits and punctuation have no Fraktur form and stay as they are.
-
-The model name and effort ("Opus 5.5 High") and the permission mode ("Auto") are not touched: they are the app's own buttons, and none of the engine's render slots reaches them. With no mode label on, the mod changes nothing you can see.
-
-Install, at the Claude Code prompt:
-
-```
-/plugin install fraktur-footer --marketplace z0rd0n88/claude-mod-ity
-```
-
-Or load it from a clone, in the `env` block of `~/.claude/settings.json`:
-
-```json
-"CLAUDE_CODE_PLUGIN_DIRS": "/path/to/claude-mod-ity/mods/fraktur-footer"
-```
-
-It passes every footer render on with `next`, so `github-panel` and `compact-courier` still draw their buttons.
-
 ## Themes
 
 A theme is a mod that sets how the Claude Desktop app looks, with `$.theme.set`: colors, a backdrop and the style of the conversation's rows. Themes live in `themes/`, apart from the mods in `mods/`, and install the same way. The terminal draws no theme.
