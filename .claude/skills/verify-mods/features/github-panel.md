@@ -21,7 +21,8 @@ Preconditions: `gh auth status` passes, and `VERIFY_FULLSCREEN=1 $H launch mods/
 
 - **Mark.** Run `$H wait '𝔊ℌ' 15`.
 - **Open by click.** Run `$H click '𝔊ℌ'`, then `$H wait 'Issues assigned to me' 10`.
-- **List.** Run `$H wait '│[0-9]+[a-z]+#[0-9]+' 60` and `$H capture pane-open`. Each row starts with an age and a number, such as `12d#1196`. Compare a few numbers with `gh search issues --assignee @me --state open`.
+- **List.** Run `$H wait '│ *[0-9]+[a-z]+#[0-9]+|No open issues assigned to you' 60` and `$H capture pane-open`. Each row starts with an age and a number, such as `12d#1196`. Check that the pane shows no error line: when `gh` fails, the old rows stay beside a red error. Compare a few numbers with `gh search issues --assignee @me --state open`.
+- **Refresh.** No recipe yet. Report `gh-refresh` as not verified.
 - **Close by click.** Run `$H click '𝔊ℌ'` again. `$H screen` no longer shows `Issues assigned to me`.
 - **Command.** Run `$H ask /github`. The pane opens, and the chat shows `github-panel: GitHub pane toggled.`
 

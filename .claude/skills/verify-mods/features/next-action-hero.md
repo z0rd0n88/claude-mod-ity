@@ -22,10 +22,10 @@ When Claude's reply ends in a choice, the choices appear as buttons above the pr
 Preconditions: `$H launch mods/next-action-hero`, and `$H doctor` shows the version under test.
 
 - **Show the buttons.** Run `$H ask 'Reply with exactly this one line and nothing else, using no tools: Should I push it?'`, then `$H wait '𝔜𝔢𝔰' 60` and `$H capture band`. The row above the prompt reads `[ 𝔜𝔢𝔰 ] [ 𝔑𝔬 ]`.
-- **Press one.** Run `$H key C-x Tab`, then `$H capture focus`: `𝔜𝔢𝔰` is in reverse video in `focus.ansi`. Run `$H key Enter`, then `$H wait '^❯ Yes' 30` and `$H capture sent`.
+- **Press one.** Run `$H key C-x Tab`, then `$H capture focus`. Before you press Enter, check that `focus.ansi` holds `[ 𝔜𝔢𝔰 ]` in bold reverse video (`\e[1;7m[ 𝔜𝔢𝔰`); if it does not, stop. Then run `$H key Enter`, `$H wait '^❯ Yes' 30` and `$H capture sent`.
 - **Prove who sent it.** Run `$H prompts`. The last line is `plugin:next-action-hero | Yes`.
-- **Cleared.** `sent.txt` has no `𝔜𝔢𝔰`.
-- **Quiet.** Run `$H ask 'Reply with exactly this one line and nothing else, using no tools: All tests pass.'`, wait for the reply, and check that `$H screen` shows no `[ … ]` row above the prompt.
+- **Cleared.** Not verified. The band is also hidden while Claude works and recomputed when the turn ends, so `sent.txt` has no `𝔜𝔢𝔰` even when `nah-clear` is broken.
+- **Quiet.** Run `$H ask 'Reply with exactly this one line and nothing else, using no tools: All tests pass.'`, then `$H wait '^● All tests pass' 60`, and check that `$H screen` shows no `[ … ]` row above the prompt.
 - **Options** (0.1.3). Ask for the line `Should I merge it now or wait for review?`. The buttons read `𝔐𝔢𝔯𝔤𝔢 𝔦𝔱 𝔫𝔬𝔴` and `𝔚𝔞𝔦𝔱 𝔣𝔬𝔯 𝔯𝔢𝔳𝔦𝔢𝔴`.
 - **Log off** (0.1.3). List `~/.claude/logs/next-action-hero/` before and after the run. Nothing is added.
 

@@ -17,7 +17,9 @@ All commands go through one helper. Run it from the repo root:
 H=.claude/skills/verify-mods/scripts/mod-session.sh
 ```
 
-`$H` with no arguments lists its commands. Needs `tmux`, `python3` and a signed-in `claude`. Each session makes a few small Haiku calls on the user's account.
+`$H` with no arguments lists its commands. Needs `tmux`, `python3` and a signed-in `claude`. Each session makes a few small Haiku calls on the user's account, so ask the user before the first `launch` in a conversation.
+
+After changing the helper, run its offline tests, which use a fake `claude`: `bash .claude/skills/verify-mods/scripts/tests/run.sh`.
 
 ## Launch
 
@@ -29,8 +31,9 @@ It prints `ready: run=… session=… evidence=…` once the prompt is up, about
 
 - `VERIFY_FULLSCREEN=1 $H launch …` starts the fullscreen interface. Mouse clicks work only there.
 - `VERIFY_RUN=<name>` names the run. Two runs with different names can be up at once: each has its own tmux socket, session and evidence folder. Set it on every command of that run.
-- The session loads no user settings, so the user's hooks and installed plugins stay out of the result.
-- It runs in `/tmp`. If Claude asks whether to trust a folder, `launch` stops and says so. Answering that is the user's call.
+- The session gets only `HOME`, `PATH`, `USER`, `LANG`, `TERM`, `CLAUDE_CONFIG_DIR` if set, and `GH_TOKEN` when github-panel is loaded. Its transcript records `entrypoint: cli`.
+- It loads no user settings: no user hooks, installed plugins or permission rules, deny rules included.
+- It runs in a private folder of its own under `/tmp`, named in `<evidence>/work-dir`. `launch` refuses when a `CLAUDE.md`, `CLAUDE.local.md`, `.claude` or `.mcp.json` sits in a folder above it. If Claude asks whether to trust the folder, `launch` stops and says so. Answering that is the user's call.
 
 ## Doctor
 
@@ -38,7 +41,7 @@ It prints `ready: run=… session=… evidence=…` once the prompt is up, about
 $H doctor
 ```
 
-Read-only. It exits 1 unless the session is up, signed in and at its prompt, and prints the Claude version and each mod's name, version and folder. Run it first when anything looks off, and check that the version and folder are the ones you meant to test.
+Read-only. It exits 1 unless Claude is running with an empty prompt box and no sign-in error on screen. It prints the Claude version recorded at launch and each mod's name, version and folder, and saves that as `doctor.txt`. It also fails when the session was not started with a mod's folder, or a mod's files changed after launch. Run it first when anything looks off, and check that the version and folder are the ones you meant to test.
 
 ## Drive
 
@@ -55,15 +58,15 @@ The commands:
 
 | Command | What it does |
 |---|---|
-| `$H ask 'text'` | Types a prompt or a slash command and sends it |
-| `$H wait 'regex' 30` | Waits until the screen matches; prints the screen and exits 1 if it never does |
+| `$H ask 'text'` | Types a prompt or a slash command into the empty prompt box and sends it |
+| `$H wait 'regex' 30` | Waits until the screen matches; prints the screen and exits 1 if it never does or Claude exits |
 | `$H key C-x Tab` | Presses keys. `C-x Tab` focuses the first button above the prompt, `Enter` presses it |
 | `$H click '𝔊ℌ'` | Clicks text on screen (fullscreen only) |
 | `$H screen` | Prints the screen |
 
 To make a mod react to a certain reply, have Claude say it: `Reply with exactly this one line and nothing else, using no tools: …`. Haiku sometimes rewords the line. Read the screen before you call a missing button a bug.
 
-**Never send keys blind.** Claude opens menus of its own between turns, one of which edits the user's auto-mode rules. `ask` presses Enter only after it sees its text in the prompt box. `key` has no such check: run `screen` before `key Enter`.
+**Never send keys blind.** Claude opens menus of its own between turns, one of which edits the user's auto-mode rules. `ask` types only into an empty prompt box, and presses Enter only when the box holds exactly its text. `key` has no such check: run `screen` before `key Enter`.
 
 ## Evidence
 
@@ -72,11 +75,11 @@ $H capture before      # the screen, as before.txt, and with colors as before.an
 $H prompts             # each recorded prompt and who sent it, also kept as prompts.txt
 ```
 
-Files go to `/tmp/claude-mod-ity-verify/<run>/`, or under `VERIFY_OUT` when set. A proof has three parts:
+Files go to `~/.local/state/claude-mod-ity-verify/<run>/` (under `XDG_STATE_HOME` when set, or `VERIFY_OUT`), and only you can read them. A new `launch` of the same run moves the last run's folder aside to `<run>.<time>`. A proof has three parts:
 
 1. The screen before the action and the screen after it.
-2. The side effect. For a button that sends a prompt, `prompts` shows `plugin:<mod> | <text>`. A typed prompt shows `human`, so typing the text does not count as a click.
-3. `doctor`'s output, which names the version tested.
+2. The side effect. For a button that sends a prompt, `prompts` shows `plugin:<mod> | <text>`. A typed prompt shows `human`, so typing the text does not count as a click. `prompts` names the session and transcript it read.
+3. `doctor.txt`, which names the version tested.
 
 Press the real button. Calling the mod's functions or the test kit is `check.sh`'s job, not proof of this kind.
 
@@ -86,7 +89,7 @@ Press the real button. Calling the mod's functions or the test kit is `check.sh`
 $H stop
 ```
 
-It ends only this run's tmux server and keeps the evidence. Run it after a failed attempt too. The test session's transcript stays in `~/.claude/projects/-tmp/`, like any session's.
+It ends only this run's tmux server and keeps the evidence. Run it after a failed attempt too. The test session's transcript stays under `~/.claude/projects/`, like any session's; `prompts` prints its path.
 
 ## Desktop
 

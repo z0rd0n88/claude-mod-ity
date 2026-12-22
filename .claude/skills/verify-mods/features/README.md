@@ -20,6 +20,7 @@ What each mod does for a user, and how to prove it in a real terminal session. R
 
 - State the mod, version, feature ID and entry point beside each piece of evidence.
 - If an entry point cannot be reached, report the command you tried and what stopped it. Do not count it as proven through another one.
+- A check that something is absent (Quiet, Log off) counts only after the same mod drew something in the same run. A mod that failed to load draws nothing either.
 
 ## Features
 

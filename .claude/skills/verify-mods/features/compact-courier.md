@@ -19,7 +19,7 @@ Preconditions: `VERIFY_FULLSCREEN=1 $H launch mods/compact-courier`.
 - **Give it something to summarize.** Run `$H ask 'Say only the word banana.'`, then `$H wait 'done [0-9]+:' 60`.
 - **Click.** Run `$H wait 'ℭ𝔬𝔪𝔭𝔞𝔠𝔱' 15` and `$H click 'ℭ𝔬𝔪𝔭𝔞𝔠𝔱'`, then at once `$H wait '𝔠𝔱𝔦𝔫𝔤…' 10` and `$H capture busy`.
 - **Compacted.** Run `$H wait '/compact 1\.' 60` and `$H capture compacted`. The screen shows `/compact` followed by a numbered summary.
-- **Prove the source.** Run `$H prompts`. One line starts with `This session was compacted. Model-written summary (Haiku)`, and the summary mentions `banana`.
+- **Prove the source.** Run `$H prompts`. One line contains `This session was compacted. Model-written summary (Haiku)`, and its sender is `?`: Claude records no origin for a compact summary. A `human` sender fails the check. Look for `banana` in `compacted.txt`, not in `prompts`, whose first prompt line is your own `human | Say only the word banana.` and which cuts each prompt at 200 characters.
 
 ## Gotchas
 
