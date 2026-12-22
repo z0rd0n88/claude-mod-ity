@@ -50,7 +50,6 @@ Read the [feature map](features/README.md) for the baseline every recipe starts 
 - [next-action-hero](features/next-action-hero.md): choice buttons above the prompt
 - [github-panel](features/github-panel.md): the issues pane
 - [compact-courier](features/compact-courier.md): the Compact button
-- [fraktur-footer](features/fraktur-footer.md): footer labels, mostly Desktop only
 
 When you add or change something a user sees in a mod, update its file here in the same PR.
 
@@ -96,7 +95,7 @@ It ends only this run's tmux server and keeps the evidence. Run it after a faile
 Ask the user to look, or read what the mod leaves behind. Claude cannot be given control of the Claude app's window.
 
 - Desktop reads `CLAUDE_CODE_PLUGIN_DIRS` only from the user's own `~/.claude/settings.json`; a project settings file is ignored.
-- Only Desktop has the next-step box (`mcp__ccd_turn__wrap_up`), themes, and the footer labels `fraktur-footer` redraws.
+- Only Desktop has the next-step box (`mcp__ccd_turn__wrap_up`) and themes.
 - [`docs/desktop-slots.md`](../../../docs/desktop-slots.md) says which slots Desktop draws.
 
 Report a Desktop-only behavior as not verified. A pass in the terminal says nothing about it.

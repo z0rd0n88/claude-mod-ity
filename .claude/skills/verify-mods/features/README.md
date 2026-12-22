@@ -27,7 +27,6 @@ What each mod does for a user, and how to prove it in a real terminal session. R
 - [next-action-hero](next-action-hero.md): buttons for the choices in Claude's last reply.
 - [github-panel](github-panel.md): a pane listing the GitHub issues assigned to you.
 - [compact-courier](compact-courier.md): a button that compacts the session with a detailed summary.
-- [fraktur-footer](fraktur-footer.md): Fraktur mode labels in the footer. Desktop only.
 
 ## Not mapped
 
