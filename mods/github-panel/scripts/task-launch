@@ -212,6 +212,10 @@ def main(argv):
         "close": "tmux -L " + sock + " kill-session -t " + name,
     }
 
+    # Panes stay after their command exits (remain-on-exit, below), so a finished job's session is cleared here
+    dead = subprocess.run(tmux + ["display-message", "-p", "-t", "=" + name + ":", "#{pane_dead}"], capture_output=True, text=True)
+    if dead.returncode == 0 and dead.stdout.strip() == "1":
+        subprocess.run(tmux + ["kill-session", "-t", "=" + name], capture_output=True)
     if subprocess.run(tmux + ["has-session", "-t", "=" + name], capture_output=True).returncode == 0:
         refuse("already_running", "a session for this item is still open. Watch it: " + result["attach"] + ". Close it: " + result["close"])
 
@@ -245,14 +249,22 @@ def main(argv):
     keep = ENV_KEEP | {k for k in os.environ.get("TASK_KEEP_ENV", "").split(":") if k}
     env = {k: v for k, v in os.environ.items() if k in keep or k.startswith(ENV_KEEP_PREFIXES)}
     # cwd, not -c: tmux expands "#" formats in -c, so a path like x##y would start the job in x#y
+    # remain-on-exit keeps a pane whose claude exits, so its last output can be read back below.
     r = subprocess.run(tmux + ["new-session", "-d", "-s", name, "-e", "CLAUDE_FLAGS=" + FLAGS,
-                               "claude " + FLAGS + " " + shlex.quote(prompt)],
+                               "claude " + FLAGS + " " + shlex.quote(prompt), ";", "set-option", "-g", "remain-on-exit", "on"],
                        cwd=path, env=env, capture_output=True, text=True)
     if r.returncode != 0:
         refuse("launch_failed", (r.stderr or r.stdout).strip() or "tmux refused to start the session")
-    time.sleep(1.5)  # a claude that cannot start exits at once and takes the session with it
-    if subprocess.run(tmux + ["has-session", "-t", "=" + name], capture_output=True).returncode != 0:
-        refuse("launch_failed", "claude exited as soon as it started in " + path)
+    # Watch the first seconds: a claude that is not signed in, or refuses a flag, exits within them.
+    # ponytail: a claude that waits at a prompt still reads as started; only a later look at the session tells.
+    for _ in range(10):
+        time.sleep(0.5)
+        d = subprocess.run(tmux + ["display-message", "-p", "-t", "=" + name + ":", "#{pane_dead}"], capture_output=True, text=True)
+        if d.returncode != 0 or d.stdout.strip() == "1":
+            said = subprocess.run(tmux + ["capture-pane", "-p", "-S", "-", "-t", "=" + name + ":"], capture_output=True, text=True).stdout
+            subprocess.run(tmux + ["kill-session", "-t", "=" + name], capture_output=True)
+            tail = " / ".join(line.strip() for line in said.splitlines() if line.strip())[-500:]
+            refuse("launch_failed", "claude exited in its first seconds in " + path + (": " + tail if tail else ""))
     finish(result, 0)
 
 

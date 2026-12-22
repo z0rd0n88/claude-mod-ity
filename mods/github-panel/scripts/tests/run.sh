@@ -122,6 +122,12 @@ clone "$WORK/home/Projects/x##y" git@github.com:acme/hashy.git; mkdir -p "$WORK/
 item acme/hashy issues 5 OWNER octocat; rm -f "$FAKE_OUT"
 run acme/hashy issue 5; sleep 1
 [ "$(field ok)" = True ] && [ "$(sed -n 1p "$FAKE_OUT" 2>/dev/null)" = "$WORK/home/Projects/x##y" ] && ok "a '#' in the checkout path does not move the job" || bad "hash path: $(sed -n 1p "$FAKE_OUT" 2>/dev/null)"
+# A claude that dies a few seconds in is not "Started", and its last words reach the caller (own server: fresh env)
+item acme/sandbox issues 30 OWNER octocat
+OUT=$(TASK_SOCKET=gh-fail FAKE_FAIL=1 TASK_KEEP_ENV="FAKE_OUT:FAKE_SLEEP:FAKE_FAIL" "$LAUNCH" acme/sandbox issue 30 2>&1); RC=$?
+expect "a claude that exits in its first seconds is launch_failed" 0 launch_failed
+grep -q 'not logged in' <<<"$(field detail)" && ok "the failure carries claude's last output" || bad "failure output"
+tmux -L gh-fail has-session -t '=task-acme-sandbox-issue-30' 2>/dev/null && bad "dead session left behind" || ok "the dead session is cleaned up"
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
