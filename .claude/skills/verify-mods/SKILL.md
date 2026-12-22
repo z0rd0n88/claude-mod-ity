@@ -31,7 +31,7 @@ It prints `ready: run=… session=… evidence=…` once the prompt is up, about
 
 - `VERIFY_FULLSCREEN=1 $H launch …` starts the fullscreen interface. Mouse clicks work only there.
 - `VERIFY_RUN=<name>` names the run. Two runs with different names can be up at once: each has its own tmux socket, session and evidence folder. Set it on every command of that run.
-- The session gets only `HOME`, `PATH`, `USER`, `LANG`, `TERM`, `CLAUDE_CONFIG_DIR` if set, and `GH_TOKEN` when github-panel is the only mod loaded. Its transcript records `entrypoint: cli`.
+- The session gets only `HOME`, `PATH`, `USER`, `LANG`, `TERM`, `CLAUDE_CONFIG_DIR` if set, and `GH_TOKEN` only when the one mod loaded is this checkout's own `mods/github-panel` (run the helper from the same checkout as that mod). Its transcript records `entrypoint: cli`.
 - It loads no user settings: no user hooks, installed plugins or permission rules, deny rules included.
 - It runs in a private folder of its own under `$XDG_RUNTIME_DIR` (else `/tmp`), named in `<evidence>/work-dir`. `launch` refuses, before and after start, when a `CLAUDE.md`, `CLAUDE.local.md`, `.claude` or `.mcp.json` sits in a folder above it. If Claude asks whether to trust the folder, `launch` stops and says so. Answering that is the user's call.
 

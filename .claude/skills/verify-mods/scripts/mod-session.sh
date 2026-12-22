@@ -105,12 +105,12 @@ case $cmd in
     # arguments, which other users can read. github-panel runs gh, which may sign in with GH_TOKEN; nothing else gets it.
     # No user settings either, so the user's hooks and installed plugins stay out of the result.
     allow=" HOME PATH LANG CLAUDE_CONFIG_DIR TMUX_TMPDIR "
-    # Only when every loaded mod's manifest names github-panel: any other mod in the session could read the token.
-    gh_only=yes
-    for mod in "${mods[@]}"; do
-      [ "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("name"))' "$mod/.claude-plugin/plugin.json")" = github-panel ] || gh_only=no
-    done
-    [ $gh_only = yes ] && allow+="GH_TOKEN "
+    # Only for this checkout's own github-panel, loaded alone: a mod's name is the mod's own data, and any other mod
+    # in the session could read the token.
+    gh_panel=$(realpath "$(dirname "$0")/../../../../mods/github-panel")
+    if [ ${#mods[@]} = 1 ] && [ "${mods[0]}" = "$gh_panel" ] && [ -n "${GH_TOKEN:-}" ]; then
+      allow+="GH_TOKEN "; echo "GH_TOKEN passed to the session for $gh_panel"
+    fi
     # env -u takes names, never values. Read from env -0, so names that are not shell names are dropped too.
     drop=()
     while IFS= read -r -d '' kv; do n=${kv%%=*}; [[ $allow == *" $n "* ]] || drop+=(-u "$n"); done < <(env -0)

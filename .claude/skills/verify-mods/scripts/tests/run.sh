@@ -97,9 +97,12 @@ $H stop >/dev/null 2>&1
 
 gp=$tmp/github-panel; mkdir -p "$gp/.claude-plugin"; printf '{"name":"github-panel","version":"0"}\n' > "$gp/.claude-plugin/plugin.json"
 names() { cat "$(cat "$OUT/work-dir")/fake-env-names" 2>/dev/null; }
-$H launch "$gp" >/dev/null 2>&1; sleep 0.5; names > "$tmp/gp-alone"
-ok "github-panel alone gets GH_TOKEN" "grep -qx GH_TOKEN '$tmp/gp-alone'"
-$H stop >/dev/null; $H launch "$gp" "$mod" >/dev/null 2>&1; sleep 0.5; names > "$tmp/gp-shared"
+real=$(realpath "$here/../../../../../mods/github-panel")
+$H launch "$real" > "$tmp/gp-launch.out" 2>&1; sleep 0.5; names > "$tmp/gp-alone"
+ok "this checkout's github-panel alone gets GH_TOKEN, and launch says so" "grep -qx GH_TOKEN '$tmp/gp-alone' && grep -q GH_TOKEN '$tmp/gp-launch.out'"
+$H stop >/dev/null; $H launch "$gp" >/dev/null 2>&1; sleep 0.5; names > "$tmp/gp-spoof"
+ok "a mod that only calls itself github-panel gets no GH_TOKEN" "[ -s '$tmp/gp-spoof' ] && ! grep -qx GH_TOKEN '$tmp/gp-spoof'"
+$H stop >/dev/null; $H launch "$real" "$mod" >/dev/null 2>&1; sleep 0.5; names > "$tmp/gp-shared"
 ok "no GH_TOKEN when another mod shares the session" "[ -s '$tmp/gp-shared' ] && ! grep -qx GH_TOKEN '$tmp/gp-shared'"
 $H stop >/dev/null
 odd="$tmp/a|e touch $tmp/pwn|b"; mkdir -p "$odd/.claude-plugin"; cp "$mod/.claude-plugin/plugin.json" "$odd/.claude-plugin/"
