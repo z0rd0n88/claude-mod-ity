@@ -438,4 +438,28 @@ describe('github-panel', () => {
     pane = await mount()
     expect(await pane.find({ type: 'Text', text: /Bad credentials/ })).toBeDefined()
   })
+
+  test('a repository list that was never read stays an error when a filter changes', async ($, on) => {
+    on('session.start', ($, e) => ({ cwd: e.cwd }))
+    on('ui.status', () => ({ value: undefined }))
+    on('command.register', ($, e) => ({ value: { command: e.name } }))
+    on('store.get', () => ({ value: undefined }))
+    const calls: string[][] = []
+    on('process.run', ($, e) => {
+      calls.push([...e.argv])
+      return { value: { exitCode: 1, stdout: '', stderr: 'HTTP 401: Bad credentials', isStdoutTruncated: false, isStderrTruncated: false } }
+    })
+    const mount = () => $.ui.mount({ plugin: 'github-panel', surface: 'desktop', ...PANE })
+    await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+    await settle(() => calls.length >= 1)
+    await settle(() => false)
+    let pane = await mount()
+    expect(await pane.find({ type: 'Text', text: /Bad credentials/ })).toBeDefined()
+    await pane.select({ key: 'kind', value: 'pr' })
+    await settle(() => false)
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Text', text: /Bad credentials/ })).toBeDefined()
+    expect(await pane.find({ type: 'Text', text: /No repositories shown/ })).toBeUndefined()
+  })
 })

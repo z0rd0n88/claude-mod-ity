@@ -104,7 +104,13 @@ function searchArgv(n: Nav, scope: string[]): string[] {
 }
 
 async function fetchItems($: EngineInterface): Promise<void> {
-  const asked = await read($, nav)
+  let asked = await read($, nav)
+  // A repository list never read (gh api user/repos failed) is read again, so its error is drawn again instead of
+  // an empty answer under the new filter
+  if (asked.repos.length === 0) {
+    if (!(await fetchRepos($))) return
+    asked = await read($, nav)
+  }
   const scope = scopeOf(asked)
   // Nothing in scope (every repository hidden, or none reachable) is an answer, not a wait
   if (scope.length === 0) {
