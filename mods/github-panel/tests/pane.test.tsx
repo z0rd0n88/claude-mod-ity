@@ -344,5 +344,98 @@ describe('github-panel', () => {
     pane = await mount()
     expect(await repoOptions(pane)).toContain('acme/web')
     expect(await pane.find({ type: 'Button', key: 'hidden', text: 'Hidden (1)' })).toBeDefined()
+
+    // Hiding every repository left shows that, not an endless "Loading..."
+    await after(() => pane.select({ key: 'repo', value: 'acme/api' }))
+    await pane.unmount()
+    pane = await mount()
+    await pane.press({ key: 'hide' })
+    await settle(() => false)
+    await pane.unmount()
+    pane = await mount()
+    await pane.select({ key: 'repo', value: 'acme/web' })
+    await settle(() => false)
+    await pane.unmount()
+    pane = await mount()
+    await pane.press({ key: 'hide' })
+    await settle(() => false)
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Text', text: /No repositories shown \(3 hidden\)/ })).toBeDefined()
+    expect(await pane.find({ type: 'Text', text: /Loading/ })).toBeUndefined()
+  })
+
+  test('failures reach the pane; many repositories are searched in chunks', async ($, on) => {
+    on('session.start', ($, e) => ({ cwd: e.cwd }))
+    on('ui.status', () => ({ value: undefined }))
+    on('command.register', ($, e) => ({ value: { command: e.name } }))
+    on('store.get', () => ({ value: undefined }))
+    on('store.set', () => {
+      throw new Error('store is read-only')
+    })
+    // 150 repositories, one listed twice by a paginated answer; the search cannot start at first
+    const many = Array.from({ length: 150 }, (_, i) => `acme/r${String(i).padStart(3, '0')}`)
+    let reposFail = false
+    let searchThrows = true
+    const calls: string[][] = []
+    on('process.run', ($, e) => {
+      const argv = [...e.argv]
+      calls.push(argv)
+      if (argv[2] === 'user/repos') {
+        return reposFail
+          ? { value: { exitCode: 1, stdout: '', stderr: 'HTTP 401: Bad credentials', isStdoutTruncated: false, isStderrTruncated: false } }
+          : ok([...many, many[0]].join('\n') + '\n')
+      }
+      if (searchThrows) throw new Error('spawn gh ENOENT')
+      const repos = argv.filter((_, i) => argv[i - 1] === '--repo')
+      return ok(JSON.stringify(repos.slice(0, 2).map((r, i) => row(r, i + 1, `In ${r}`))))
+    })
+    const searches = () => searchesIn(calls)
+    const mount = () => $.ui.mount({ plugin: 'github-panel', surface: 'desktop', ...PANE })
+    await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+    await settle(() => searches().length >= 1)
+    await settle(() => false)
+    let pane = await mount()
+    // a search that cannot start is shown, not left on "Loading..."
+    expect(await pane.find({ type: 'Text', text: /^gh failed: / })).toBeDefined()
+    expect(await pane.find({ type: 'Text', text: /Loading/ })).toBeUndefined()
+    // the duplicate repository did not break the dropdown, and 150 are offered within a Select's 64 options
+    const options = (await pane.find({ type: 'Select', key: 'repo' }))?.props?.options as { label?: string }[]
+    expect(options[0]!.label).toBe('All 150 repositories')
+    expect(options).toHaveLength(64)
+    expect(await pane.find({ type: 'Text', text: /The list shows 63 of 150/ })).toBeDefined()
+
+    // Over 100 repositories: one search per 100, merged
+    searchThrows = false
+    const before = searches().length
+    await pane.press({ key: 'refresh' })
+    await settle(() => searches().length >= before + 2)
+    await settle(() => false)
+    const chunks = searches().slice(before)
+    expect(chunks.map(c => c.filter(a => a === '--repo').length)).toEqual([100, 50])
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Link', text: /In acme\/r100/ })).toBeDefined()
+    expect(await pane.find({ type: 'Link', text: /In acme\/r000/ })).toBeDefined()
+
+    // A failed save of the hidden list is shown, and nothing is hidden
+    await pane.select({ key: 'repo', value: 'acme/r001' })
+    await settle(() => false)
+    await pane.unmount()
+    pane = await mount()
+    await pane.press({ key: 'hide' })
+    await settle(() => false)
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Text', text: /^Could not save hidden repositories: / })).toBeDefined()
+    expect(await pane.find({ type: 'Button', key: 'hidden' })).toBeUndefined()
+
+    // A repository list that fails on Refresh keeps its error; the search after it does not clear it
+    reposFail = true
+    await pane.press({ key: 'refresh' })
+    await settle(() => false)
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Text', text: /Bad credentials/ })).toBeDefined()
   })
 })
