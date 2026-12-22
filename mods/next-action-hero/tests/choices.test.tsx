@@ -23,11 +23,20 @@ describe('findChoices', () => {
     const answer = [
       'CI on `main` passed. These are still open:',
       '',
-      '- [VistaMobileBE#1163](https://x) needs your call: should I fix the cursor 503 bug?',
+      '- [api#1163](https://x) needs your call: should I fix the cursor 503 bug?',
       '- #1042 needs your pick of logging option.',
       '- #1107 bullet 2 is still waiting on your decision.',
     ].join('\n')
-    expect(findChoices(answer)).toEqual(['Start with VistaMobileBE#1163', 'Start with #1042', 'Start with #1107'])
+    expect(findChoices(answer)).toEqual(['Start with api#1163', 'Start with #1042', 'Start with #1107'])
+  })
+
+  test('a list is offered by a bold “Options:” above it or a “Which one?” below it', () => {
+    expect(findChoices('**Options:**\n- merge\n- rebase')).toEqual(['merge', 'rebase'])
+    expect(findChoices('I found two ways to fix it.\n\n1. Patch the parser\n2. Rewrite the lexer\n\nWhich one would you like?')).toEqual(['Patch the parser', 'Rewrite the lexer'])
+  })
+
+  test('an inline pick ends where Claude says what it will do', () => {
+    expect(findChoices('Pick one: red or blue, and I’ll start.')).toEqual(['red', 'blue'])
   })
 
   test('a list of short options keeps each option', () => {
@@ -50,18 +59,23 @@ describe('findChoices', () => {
     expect(findChoices('Next: pick one, and I’ll write its brief.')).toEqual([])
   })
 
-  test('a Next: task that pastes something somewhere gets Done; one that asks you what to change still lets Claude go ahead', () => {
-    expect(findChoices('Next: open a new session in vbe and paste the prompt above.')).toEqual(['Done'])
-    expect(findChoices('Next: start a new session, then tell me what looks off and I’ll adjust it.')).toEqual(['Go ahead'])
+  test('a Next: task that pastes something somewhere gets Done; pasting back or telling Claude something needs your words', () => {
+    expect(findChoices('Next: open a new session in the repo and paste the prompt above.')).toEqual(['Done'])
+    expect(findChoices('Next: run the block and paste the five result lines here.')).toEqual([])
+    expect(findChoices('Next: tell me the shortcut and a colour, and I’ll draw it.')).toEqual([])
+    expect(findChoices('Next: tell me whether to design an icon for the hotkey too.')).toEqual([])
+    expect(findChoices('Next: merge #160, or tell me to run the check first.')).toEqual([])
+    expect(findChoices('Next: decide whether to keep the two edits.')).toEqual([])
   })
 
   test('a quote after “need to say” is still a reply', () => {
     expect(findChoices('It wakes me on the next change, so you don’t need to say "watch it" again.')).toEqual(['watch it'])
   })
 
-  test('quoted replies after reply or type become buttons, every one of them', () => {
+  test('quoted replies after reply or tell me become buttons, every one of them', () => {
     expect(findChoices('Next: reply "keep", "redact paths", or "drop the copy".')).toEqual(['keep', 'redact paths', 'drop the copy'])
-    expect(findChoices('Type “merge 12” to land it.')).toEqual(['merge 12'])
+    expect(findChoices('Next: tell me "looks good" or what to change.')).toEqual(['looks good'])
+    expect(findChoices('Next: say "all" to update every skill, or "remove stale" to clean up those 4.')).toEqual(['all', 'remove stale'])
   })
 
   test('a numbered list under “reply with the number” is a choice', () => {
@@ -122,7 +136,7 @@ describe('findChoices', () => {
 
   test('screenshot 2: a Next: line that lists the work hands the choice to “go”', () => {
     const answer = [
-      '**Next:** the guard gaps in [Flutter-mobile-app#94](https://x), starting with its two HIGH items:',
+      '**Next:** the guard gaps in [mobile-app#94](https://x), starting with its two HIGH items:',
       '',
       '- **X1:** `CONSTRAINTS.md` can be weakened without the guard noticing.',
       '- **X2:** a `//` inside a string hides the rest of the line from the checks.',
@@ -130,16 +144,16 @@ describe('findChoices', () => {
       'Every guard fix turns the floor-guard check red by design and needs your review. Say “go” and I’ll start on X1 and X2 in a new worktree.',
       '',
       'Links:',
-      'Flutter-mobile-app#107 — https://x/107',
+      'mobile-app#107 — https://x/107',
     ].join('\n')
     expect(findChoices(answer)).toEqual(['go'])
   })
 
   test('screenshot 5: a Next: line Claude offers to do gets Go ahead', () => {
     const answer = [
-      'One thing to watch: those scores are close together. Jev scored every chunk between 0.52 and 0.74, all above the 0.2 drop floor.',
+      'One thing to watch: those scores are close together. The model scored every chunk between 0.52 and 0.74, all above the 0.2 drop floor.',
       '',
-      'Next: tick the last test-plan box on [z0rd0n88/JevDev#73](https://x) — it’s the one that says “After merge”. Or say so and I’ll tick it.',
+      'Next: tick the last test-plan box on [acme/app#73](https://x) — it’s the one that says “After merge”. Or say so and I’ll tick it.',
     ].join('\n')
     expect(findChoices(answer)).toEqual(['Go ahead'])
   })
@@ -151,9 +165,9 @@ describe('findChoices', () => {
   })
 
   test('a closing “A, or B?” gets one button per option', () => {
-    expect(findChoices('Read profiles (vbe#1300) next, or stop here for now?')).toEqual(['Read profiles (vbe#1300) next', 'Stop here for now'])
-    expect(findChoices('Start TPX now, or not now?')).toEqual(['Start TPX now', 'Not now'])
-    expect(findChoices('Which outline next: TPX, or push alerts?')).toEqual(['TPX', 'Push alerts'])
+    expect(findChoices('Read profiles (api#1300) next, or stop here for now?')).toEqual(['Read profiles (api#1300) next', 'Stop here for now'])
+    expect(findChoices('Start search now, or not now?')).toEqual(['Start search now', 'Not now'])
+    expect(findChoices('Which outline next: search, or push alerts?')).toEqual(['Search', 'Push alerts'])
     expect(findChoices('Do signup/auth next on one form, or stop here for now?')).toEqual(['Do signup/auth next on one form', 'Stop here for now'])
     expect(findChoices('Tests pass.\n\nMerge now, or wait for review?')).toEqual(['Merge now', 'Wait for review'])
   })
@@ -169,8 +183,60 @@ describe('findChoices', () => {
     expect(findChoices('Is the config what you want here, or something else?')).toEqual(['Yes', 'No'])
   })
 
-  test('an “A, B, or C?” is not split into two buttons, one of them holding two options', () => {
-    expect(findChoices('What should I verify: a Gradle test, the Docker setup, or something else?')).toEqual([])
+  test('a closing “A, B, or C?” gets one button per option', () => {
+    expect(findChoices('What should I verify: a Gradle test, the Docker setup, or something else?')).toEqual(['A Gradle test', 'The Docker setup', 'Something else'])
+    expect(findChoices('Which next: a Gradle test, the Docker or Podman setup, or something else?')).toEqual(['A Gradle test', 'The Docker or Podman setup', 'Something else'])
+    expect(findChoices('Should I use Redis, Postgres or SQLite?')).toEqual(['Use Redis', 'Postgres', 'SQLite'])
+  })
+
+  test('a closing “A or B?” with no comma gets the two options; “or not” is a plain yes/no', () => {
+    expect(findChoices('Should I merge it now or wait for review?')).toEqual(['Merge it now', 'Wait for review'])
+    expect(findChoices('Do you want tabs or spaces?')).toEqual(['Tabs', 'Spaces'])
+    expect(findChoices('Should I merge it or not?')).toEqual(['Yes', 'No'])
+    expect(findChoices('Should I fix the one or two failing tests?')).toEqual(['Yes', 'No'])
+  })
+
+  test('a question Claude answers itself is prose', () => {
+    expect(findChoices('Should we cache this? No, the data changes every second. I left it uncached.')).toEqual([])
+    expect(findChoices('**Can we trust the lock file?** Yes. It is written atomically.')).toEqual([])
+  })
+
+  test('a list under a heading or a why/how/what-changed question explains; it offers nothing', () => {
+    expect(findChoices('### Why did it fail?\n\n- the token expired\n- the retry loop never backed off\n\nI fixed both.')).toEqual([])
+    expect(findChoices('What changed?\n- a new test\n- the timeout')).toEqual([])
+    expect(findChoices('How do you run it?\n- install it\n- start it')).toEqual([])
+  })
+
+  test('a quote is a reply only when Claude tells you to say it', () => {
+    expect(findChoices('The logs say "connection refused" every minute.')).toEqual([])
+    expect(findChoices('The field is of type "string".')).toEqual([])
+    expect(findChoices('After stage 5, say "watch it" and I’ll follow the job.')).toEqual(['watch it'])
+    expect(findChoices('Register the key. Then say "go".')).toEqual(['go'])
+  })
+
+  test('pick, choose and decide in prose offer nothing', () => {
+    expect(findChoices('I had to choose between speed and safety, so I kept the lock.')).toEqual([])
+    expect(findChoices('You can decide later, tests and docs are done.')).toEqual([])
+    expect(findChoices('Right-click the shortcut, choose Properties, and look at the "Shortcut key" field.')).toEqual([])
+    expect(findChoices('Tell me and I’ll pick up at step 2 (fork and branch), in `/home/u/repo/`.')).toEqual([])
+  })
+
+  // A click submits the text as the person's own prompt, and the text comes from a reply that may quote a file or a web page.
+  test('a choice that opens like a slash command or a shell line is never a button', () => {
+    expect(findChoices('Say "/clear" to reset the session.')).toEqual([])
+    expect(findChoices('Say "!rm -rf build" to clean up.')).toEqual([])
+    expect(findChoices('Which one?\n- `/compact`\n- `@secrets.env`\n- `&deploy`\n- # always approve\n- #12\n- merge')).toEqual(['#12', 'merge'])
+  })
+
+  test('underscores in a file name reach the prompt', () => {
+    expect(findChoices('Which file?\n- `__init__.py`\n- `_private.py`')).toEqual(['__init__.py', '_private.py'])
+  })
+
+  test('tilde and unclosed code fences, table rows and headings hold no choices', () => {
+    expect(findChoices('~~~\nShould I push?\n~~~\nAll good.')).toEqual([])
+    expect(findChoices('Run this:\n```\nShould I push?')).toEqual([])
+    expect(findChoices('| Step | Result |\n|---|---|\n| Next: | deployed |')).toEqual([])
+    expect(findChoices('## Next: steps\n\nNothing left.')).toEqual([])
   })
 
   test('a yes/no question after a lead-in still gets Yes and No', () => {
@@ -182,7 +248,7 @@ describe('findChoices', () => {
   })
 
   test('a closing “A, or B?” above a Links footer still counts', () => {
-    expect(findChoices('Start TPX now, or not now?\n\nLinks:\nvbe#1300 — https://x/1300\nvbe#1301 — https://x/1301')).toEqual(['Start TPX now', 'Not now'])
+    expect(findChoices('Start search now, or not now?\n\nLinks:\napi#1300 — https://x/1300\napi#1301 — https://x/1301')).toEqual(['Start search now', 'Not now'])
   })
 
   test('an “or” question that is not the closing line, has no “, or”, is too long, or sits in code gets nothing', () => {
@@ -255,7 +321,26 @@ describe('the band', () => {
     await band.unmount()
   })
 
-  test('logs each reply with its buttons, and each click, one file per entry', async ($, on) => {
+  test('writes no log unless the log setting is on', async ($, on) => {
+    const files: string[] = []
+    on('env.get', () => ({ value: '/home/u' }))
+    on('clock.now', () => ({ value: 0 }))
+    on('fs.write', (_, e) => {
+      files.push(e.path)
+      return { value: undefined }
+    })
+    on('turn.complete', () => ({ text: '' }))
+    on('prompt.submit', (_, e) => ({ text: e.text }))
+
+    await $.turn.complete({ answer: 'Should I push it?', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await band.press({ key: 'choice-0' })
+    for (let i = 0; i < 50; i++) await Promise.resolve()
+    await band.unmount()
+    expect(files).toEqual([])
+  })
+
+  test('with the log setting on, logs each reply with its buttons, and each click, one file per entry', { options: { log: true } }, async ($, on) => {
     const files = new Map<string, string>()
     on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/home/u' : undefined }))
     on('clock.now', () => ({ value: Date.UTC(2026, 11, 10, 20, 22, 30, 5) }))
@@ -266,7 +351,7 @@ describe('the band', () => {
     on('turn.complete', () => ({ text: '' }))
     on('prompt.submit', (_, e) => ({ text: e.text }))
 
-    await $.turn.complete({ answer: 'Start TPX now, or not now?', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+    await $.turn.complete({ answer: 'Start search now, or not now?', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
     const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
     await band.press({ key: 'choice-1' })
     for (let i = 0; i < 50 && files.size < 2; i++) await Promise.resolve()
@@ -278,15 +363,15 @@ describe('the band', () => {
       at: '2026-12-10T20:22:30.005Z',
       kind: 'turn',
       turnId: 't1',
-      answer: 'Start TPX now, or not now?',
-      choices: ['Start TPX now', 'Not now'],
+      answer: 'Start search now, or not now?',
+      choices: ['Start search now', 'Not now'],
     })
     expect(JSON.parse(files.get(`${dir}/202230.005-t1-click.json`)!)).toEqual({
       at: '2026-12-10T20:22:30.005Z',
       kind: 'click',
       turnId: 't1',
       picked: 'Not now',
-      choices: ['Start TPX now', 'Not now'],
+      choices: ['Start search now', 'Not now'],
     })
   })
 
@@ -306,6 +391,29 @@ describe('the band', () => {
     const alone = await $.ui.mount({ ...BAND, surface: 'desktop' })
     expect(await alone.find({ type: 'Button', key: 'choice-0' })).toBeDefined()
     await alone.unmount()
+  })
+
+  test('a subagent’s answer and its wrap_up change nothing in the band', async ($, on) => {
+    on('turn.complete', () => ({ text: '' }))
+    on('tool.call', () => ({ result: { content: [] } }))
+
+    await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', agentId: 'a1', recap: 'Sub.', actions: [{ label: 'Go' }] })
+    await $.turn.complete({ answer: 'Should I push it?', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+    await $.turn.complete({ answer: 'All tests pass.', durationMs: 1, isAborted: false, turnId: 't2', reason: 'answer', agentId: 'a1' })
+
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await band.find({ type: 'Button', key: 'choice-0' })).toBeDefined()
+    await band.unmount()
+  })
+
+  test('a typed prompt clears the buttons', async ($, on) => {
+    on('turn.complete', () => ({ text: '' }))
+    on('prompt.submit', (_, e) => ({ text: e.text }))
+    await $.turn.complete({ answer: 'Should I push it?', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+    await $.prompt.submit({ text: 'something else', wait: false, origin: { kind: 'composer' } })
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await band.find({ type: 'Button' })).toBeUndefined()
+    await band.unmount()
   })
 
   test('on the terminal the band says how to reach its buttons', async ($, on) => {

@@ -6,5 +6,13 @@
     "name": "z0rd0n88"
   },
   "license": "MIT",
-  "types": "./types/index.d.ts"
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "log": {
+      "type": "boolean",
+      "title": "Log answers and clicks",
+      "description": "Write every answer, in full, and every button click to logs/next-action-hero in the Claude config folder. Nothing deletes the files.",
+      "default": false
+    }
+  }
 }
