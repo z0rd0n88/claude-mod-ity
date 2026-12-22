@@ -208,8 +208,9 @@ def main(argv):
     tmux = ["tmux", "-f", "/dev/null", "-L", sock]
     result = {
         "ok": True, "checkout": path, "session": name, "url": url,
-        "attach": "tmux -L " + sock + " attach -t " + name,
-        "close": "tmux -L " + sock + " kill-session -t " + name,
+        # "=" makes tmux match the name exactly: closing issue 1 must not close issue 12
+        "attach": "tmux -L " + shlex.quote(sock) + " attach -t =" + name,
+        "close": "tmux -L " + shlex.quote(sock) + " kill-session -t =" + name,
     }
 
     # Panes stay after their command exits (remain-on-exit, below), so a finished job's session is cleared here
