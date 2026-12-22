@@ -51,12 +51,14 @@ const answer = (argv: string[]) => {
   }
   // a title carrying a terminal escape and a bidi override, as anyone can file on a public repository
   if (argv[0] === 'gh') return ok(JSON.stringify([row('acme/api', 60, 'Verify iOS build\u001b[2J on a Mac\u202e')]))
-  // The launcher refuses text by outsiders not named in --accept: stranger wrote zed/solo#1, mallory commented on acme/api#60
-  const accepted = argv.includes('--accept') ? argv[argv.indexOf('--accept') + 1]!.split(',') : []
+  // The launcher refuses outsiders' text unless --accept carries its digest: stranger wrote zed/solo#1,
+  // mallory commented on acme/api#60
   const [repo, , n] = argv.slice(-3)
-  const outside = ({ 'zed/solo#1': ['stranger'], 'acme/api#60': ['mallory'] } as Record<string, string[]>)[`${repo}#${n}`] ?? []
-  const names = outside.filter(x => !accepted.includes(x))
-  if (names.length) return ok(JSON.stringify({ ok: false, reason: 'outside_voice', detail: 'outside', names }) + '\n')
+  const names = ({ 'zed/solo#1': ['stranger'], 'acme/api#60': ['mallory'] } as Record<string, string[]>)[`${repo}#${n}`] ?? []
+  const digest = `digest-${repo}#${n}`
+  if (names.length && argv[argv.indexOf('--accept') + 1] !== digest) {
+    return ok(JSON.stringify({ ok: false, reason: 'outside_voice', detail: 'outside', names, digest }) + '\n')
+  }
   return ok('{"ok": true, "checkout": "/work/web", "attach": "tmux -L gh-task attach -t task-acme-web-pr-7"}\n')
 }
 
@@ -225,7 +227,7 @@ describe('github-panel', () => {
     argv = await after(() => pane.press({ key: 'more' }))
     expect(pair(argv, '--limit')).toBe('60')
 
-    // The launcher refuses an outside author's item and names them; the second press accepts exactly those names
+    // The launcher refuses an outside author's item and names them; the second press accepts exactly that text
     const launches = () => calls.filter(c => c.some(a => a.endsWith('/scripts/task-launch')))
     await pane.unmount()
     pane = await mount()
@@ -238,7 +240,7 @@ describe('github-panel', () => {
     expect(await pane.find({ type: 'Text', text: /stranger wrote here and is not a collaborator on zed\/solo/ })).toBeDefined()
     await pane.press({ key: 'task:zed/solo#1' })
     await settle(() => launches().length === 2)
-    expect(launches()[1]!.slice(-5)).toEqual(['--accept', 'stranger', 'zed/solo', 'issue', '1'])
+    expect(launches()[1]!.slice(-5)).toEqual(['--accept', 'digest-zed/solo#1', 'zed/solo', 'issue', '1'])
     await settle(() => false)
     await pane.unmount()
     pane = await mount()
@@ -257,7 +259,7 @@ describe('github-panel', () => {
     expect(await pane.find({ type: 'Text', text: /mallory wrote here and is not a collaborator on acme\/api/ })).toBeDefined()
     await pane.press({ key: 'task:acme/api#60' })
     await settle(() => launches().length === 4)
-    expect(launches()[3]!.slice(-5)).toEqual(['--accept', 'mallory', 'acme/api', 'issue', '60'])
+    expect(launches()[3]!.slice(-5)).toEqual(['--accept', 'digest-acme/api#60', 'acme/api', 'issue', '60'])
   })
 
   test('Hide takes a repository out of the lists and searches, across sessions; Show brings it back', async ($, on) => {

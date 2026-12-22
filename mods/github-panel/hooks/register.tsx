@@ -12,7 +12,7 @@ const nav = atom(
     repos: [], hidden: [], owner: ALL, repo: ALL, kind: 'issue', state: 'open', who: 'anyone', sort: 'updated',
     label: '', query: '', limit: PAGE, items: [], launched: {},
   } as Nav,
-  { shape: 'nav-3' },
+  { shape: 'nav-4' },
 )
 
 /** What the person can choose; a change to any of it starts a new search. */
@@ -129,27 +129,31 @@ async function showHidden($: EngineInterface, showHidden: boolean): Promise<void
 
 // Hands one item to the big-next-job skill through the bundled launcher: repo, kind and number, never its text.
 // The launcher reads the item's text, refuses when anyone outside the repository wrote some of it, and saves
-// the text it checked for the job. A second press passes the names it gave, so text from anyone new is refused again.
+// the text it checked for the job. A second press passes the digest of that outside text, so any change since
+// (an edit, a new comment, a new commit) is refused again.
 async function launch($: EngineInterface, item: Item, kind: Kind): Promise<void> {
   const id = `${item.repo}#${item.number}`
   const say = (text: string) => update($, nav, n => ({ ...n, launched: { ...n.launched, [id]: clean(text) } }))
   const { confirm } = await read($, nav)
-  const accept = confirm?.id === id ? confirm.names : []
+  const accept = confirm?.id === id ? confirm.digest : ''
   await update($, nav, n => ({ ...n, confirm: undefined }))
   await say('Starting')
   try {
     const ran = await $.process.run(
-      ['python3', `${$.plugin.root}/scripts/task-launch`, ...(accept.length ? ['--accept', accept.join(',')] : []),
+      ['python3', `${$.plugin.root}/scripts/task-launch`, ...(accept ? ['--accept', accept] : []),
         item.repo, kind, String(item.number)],
       { timeoutMs: 120_000 },
     )
-    type Answer = { ok: boolean; checkout?: string; attach?: string; reason?: string; detail?: string; names?: string[] }
+    type Answer = {
+      ok: boolean; checkout?: string; attach?: string; reason?: string; detail?: string; names?: string[]; digest?: string
+    }
     const line = ran.stdout.trim().split('\n').pop() ?? ''
     if (!line.startsWith('{')) return void (await say(ran.stderr.trim() || `launcher exited ${ran.exitCode}`))
     const a = JSON.parse(line) as Answer
     const names = (a.names ?? []).map(clean).filter(Boolean)
-    if (a.reason === 'outside_voice' && names.length > 0) {
-      await update($, nav, n => ({ ...n, confirm: { id, names } }))
+    if (a.reason === 'outside_voice' && names.length > 0 && a.digest) {
+      const digest = a.digest
+      await update($, nav, n => ({ ...n, confirm: { id, digest } }))
       return void (await say(`Not started: ${names.join(', ')} wrote here and ${names.length > 1 ? 'are not collaborators' : 'is not a collaborator'} on ${item.repo}. The job would act on that text unattended. Press Task again to start anyway.`))
     }
     await say(a.ok ? `Started in ${a.checkout}. Watch: ${a.attach}` : `Not started (${a.reason}): ${a.detail}`)
