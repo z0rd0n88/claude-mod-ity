@@ -59,6 +59,11 @@ run --dry-run acme/inner issue 3;      expect "a pin to a clone of another repo 
 sed -i '$d' "$TASK_PINS"
 clone "$WORK/home/Projects/spoof" https://notgithub.com/acme/spoof.git; item acme/spoof issues 1 OWNER octocat
 run --dry-run acme/spoof issue 1;      expect "a remote on another host that ends in github.com is not a clone" 0 no_checkout
+clone "$WORK/home/Projects/spoof2" https://evil.example/github.com/acme/spoof2.git; item acme/spoof2 issues 1 OWNER octocat
+run --dry-run acme/spoof2 issue 1;     expect "github.com in another host's path is not a clone" 0 no_checkout
+clone "$WORK/home/Projects/ssh" ssh://git@github.com:22/acme/viassh.git; item acme/viassh issues 1 OWNER octocat
+run --dry-run acme/viassh issue 1
+[ "$RC" = 0 ] && [ "$(field ok)" = True ] && ok "an ssh:// remote with a port is a clone" || bad "ssh remote"
 [ ! -e "$FAKE_OUT" ] && ok "a dry run starts nothing" || bad "a dry run starts nothing"
 
 # The trust check: text from anyone outside the repository needs --accept with the digest of exactly that text.
