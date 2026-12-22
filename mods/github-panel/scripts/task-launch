@@ -39,7 +39,7 @@ import time
 
 REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")
 NUMBER = re.compile(r"^[1-9][0-9]{0,8}$")
-ORIGIN = re.compile(r"github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
+ORIGIN = re.compile(r"(?:^|[@/])github\.com(?::\d+)?[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
 SKIP_DIRS = {"node_modules", ".worktrees"}
 DEPTH = 3
 
@@ -148,6 +148,11 @@ def find_checkout(target, roots, pins):
             for line in f:
                 parts = line.rstrip("\n").split("\t")
                 if len(parts) == 2 and parts[0].lower() == want:
+                    # A pin is checked like a found clone, so a typo cannot start a job in another repository
+                    o = origin(parts[1]) if os.path.isdir(parts[1]) else None
+                    if not o or (o.lower() != want and not renamed_to(o, want)):
+                        refuse("no_checkout", "pinned path " + parts[1] + " is not a clone of " + target
+                               + " (origin: " + (o or "none") + ")")
                     return [parts[1]]
     found = [(p, o) for p, o in ((p, origin(p)) for p in checkouts(roots)) if o]
     exact = [p for p, o in found if o.lower() == want]
@@ -156,14 +161,13 @@ def find_checkout(target, roots, pins):
     # A renamed repo keeps its old name in local remotes; GitHub answers the old name with the new one.
     # ponytail: one gh call per same-owner checkout, serial; cache the answers if this gets slow.
     owner = want.split("/")[0]
-    hits = []
-    for p, o in found:
-        if o.split("/")[0].lower() != owner:
-            continue
-        r = subprocess.run(["gh", "api", "repos/" + o, "--jq", ".full_name"], capture_output=True, text=True)
-        if r.returncode == 0 and r.stdout.strip().lower() == want:
-            hits.append(p)
-    return hits
+    return [p for p, o in found if o.split("/")[0].lower() == owner and renamed_to(o, want)]
+
+
+def renamed_to(old, want):
+    """GitHub answers a renamed repo's old name with its new one."""
+    r = subprocess.run(["gh", "api", "repos/" + old, "--jq", ".full_name"], capture_output=True, text=True)
+    return r.returncode == 0 and r.stdout.strip().lower() == want
 
 
 def main(argv):

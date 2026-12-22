@@ -54,6 +54,11 @@ run --dry-run acme/inner issue 3
 printf 'acme/twin\t%s\n' "$WORK/home/b/twin" > "$TASK_PINS"
 run --dry-run acme/twin pr 4
 [ "$RC" = 0 ] && [ "$(field checkout)" = "$WORK/home/b/twin" ] && ok "a pin picks between two clones" || bad "a pin picks between two clones"
+printf 'acme/inner\t%s\n' "$WORK/home/b/twin" >> "$TASK_PINS"
+run --dry-run acme/inner issue 3;      expect "a pin to a clone of another repo is refused" 0 no_checkout
+sed -i '$d' "$TASK_PINS"
+clone "$WORK/home/Projects/spoof" https://notgithub.com/acme/spoof.git; item acme/spoof issues 1 OWNER octocat
+run --dry-run acme/spoof issue 1;      expect "a remote on another host that ends in github.com is not a clone" 0 no_checkout
 [ ! -e "$FAKE_OUT" ] && ok "a dry run starts nothing" || bad "a dry run starts nothing"
 
 # The trust check: text from anyone outside the repository needs --accept with the digest of exactly that text.
