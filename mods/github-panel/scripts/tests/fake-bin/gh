@@ -1,6 +1,0 @@
-#!/usr/bin/env bash
-# Stand-in for `gh` in tests/run.sh: `gh api ... repos/<path>` prints $FAKE_GH/<path with / as _>.json, or fails.
-for a in "$@"; do
-  case "$a" in repos/*) f="$FAKE_GH/${a//\//_}.json"; [ -f "$f" ] && exec cat "$f"; echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;; esac
-done
-exit 1

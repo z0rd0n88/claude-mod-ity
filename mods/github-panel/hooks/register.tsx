@@ -10,9 +10,9 @@ const nav = atom(
   { plugin: 'github-panel', key: 'nav' } as const,
   {
     repos: [], hidden: [], owner: ALL, repo: ALL, kind: 'issue', state: 'open', who: 'anyone', sort: 'updated',
-    label: '', query: '', limit: PAGE, items: [], launched: {},
+    label: '', query: '', limit: PAGE, items: [],
   } as Nav,
-  { shape: 'nav-4' },
+  { shape: 'nav-5' },
 )
 
 /** What the person can choose; a change to any of it starts a new search. */
@@ -165,7 +165,7 @@ async function choose($: EngineInterface, pick: Partial<Choice>): Promise<void> 
     if (m.kind === 'issue' && (m.state === 'merged' || m.state === 'draft')) m.state = 'open'
     if (m.kind === 'issue' && m.who === 'review') m.who = 'anyone'
     if (pick.limit !== undefined) return m // Show more: keep the rows on screen while the next page loads
-    return { ...m, limit: PAGE, items: [], open: undefined, confirm: undefined, fetchedAt: undefined }
+    return { ...m, limit: PAGE, items: [], open: undefined, fetchedAt: undefined }
   })
   await fetchItems($)
 }
@@ -187,41 +187,6 @@ async function setHidden($: EngineInterface, repo: string, hide: boolean): Promi
 
 async function showHidden($: EngineInterface, showHidden: boolean): Promise<void> {
   await update($, nav, n => ({ ...n, showHidden }))
-}
-
-// Hands one item to the big-next-job skill through the bundled launcher: repo, kind and number, never its text.
-// The launcher reads the item's text, refuses when anyone outside the repository wrote some of it, and saves
-// the text it checked for the job. A second press passes the digest of that outside text, so any change since
-// (an edit, a new comment, a new commit) is refused again.
-async function launch($: EngineInterface, item: Item, kind: Kind): Promise<void> {
-  const id = `${item.repo}#${item.number}`
-  const say = (text: string) => update($, nav, n => ({ ...n, launched: { ...n.launched, [id]: clean(text) } }))
-  const { confirm } = await read($, nav)
-  const accept = confirm?.id === id ? confirm.digest : ''
-  await update($, nav, n => ({ ...n, confirm: undefined }))
-  await say('Starting')
-  try {
-    const ran = await $.process.run(
-      ['python3', `${$.plugin.root}/scripts/task-launch`, ...(accept ? ['--accept', accept] : []),
-        item.repo, kind, String(item.number)],
-      { timeoutMs: 120_000 },
-    )
-    type Answer = {
-      ok: boolean; checkout?: string; attach?: string; reason?: string; detail?: string; names?: string[]; digest?: string
-    }
-    const line = ran.stdout.trim().split('\n').pop() ?? ''
-    if (!line.startsWith('{')) return void (await say(ran.stderr.trim() || `launcher exited ${ran.exitCode}`))
-    const a = JSON.parse(line) as Answer
-    const names = (a.names ?? []).map(clean).filter(Boolean)
-    if (a.reason === 'outside_voice' && names.length > 0 && a.digest) {
-      const digest = a.digest
-      await update($, nav, n => ({ ...n, confirm: { id, digest } }))
-      return void (await say(`Not started: ${names.join(', ')} wrote here and ${names.length > 1 ? 'are not collaborators' : 'is not a collaborator'} on ${item.repo}. The job would act on that text unattended. Press Task again to start anyway.`))
-    }
-    await say(a.ok ? `Started in ${a.checkout}. Watch: ${a.attach}` : `Not started (${a.reason}): ${a.detail}`)
-  } catch (err) {
-    await say(`Launcher failed: ${err instanceof Error ? err.message : String(err)}`)
-  }
 }
 
 async function show($: EngineInterface, open: string | undefined): Promise<void> {
@@ -280,9 +245,6 @@ export const register: Register = on => {
     const n = await read($, nav)
     const pr = n.kind === 'pr'
     const noun = pr ? 'pull requests' : 'issues'
-    const taskButton = (i: Item) =>
-      // The row's own kind: an Issues search can still return pull requests (is:pr)
-      i.state === 'open' && <Button key={`task:${i.repo}#${i.number}`} onPress={() => void launch($, i, /\/pull\/\d+$/.test(i.url) ? 'pr' : 'issue')}>Task</Button>
 
     // Details of one item, in place of the list
     const shown = n.open && n.items.find(i => `${i.repo}#${i.number}` === n.open)
@@ -293,7 +255,6 @@ export const register: Register = on => {
           <Box alignItems="center" gap={1}>
             <Button key="back" onPress={() => void show($, undefined)}>Back</Button>
             <Link href={shown.url} label="Open on GitHub" />
-            {taskButton(shown)}
           </Box>
           <Text dimColor>{id}</Text>
           <Text bold>{shown.title}</Text>
@@ -302,7 +263,6 @@ export const register: Register = on => {
           </Text>
           {shown.assignees.length > 0 && <Text dimColor>{`Assigned: ${shown.assignees.join(', ')}`}</Text>}
           {shown.labels.length > 0 && <Text dimColor>{`Labels: ${shown.labels.join(', ')}`}</Text>}
-          {n.launched[id] && <Text>{n.launched[id]}</Text>}
           <Markdown text={shown.body || '_No description._'} />
         </Box>
       )
@@ -409,9 +369,7 @@ export const register: Register = on => {
                 {n.repo === ALL && <Text dimColor>{i.repo}</Text>}
                 {n.state === 'all' && <Text dimColor>{stateWord(i)}</Text>}
                 <Button key={`details:${id}`} onPress={() => void show($, id)}>Details</Button>
-                {taskButton(i)}
               </Box>
-              {n.launched[id] && <Text dimColor>{n.launched[id]}</Text>}
             </Box>
           )
         })}

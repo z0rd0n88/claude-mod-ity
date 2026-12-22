@@ -45,13 +45,8 @@ export type Nav = {
   items: Item[]
   /** "owner/name#12" of the item whose details are shown instead of the list. */
   open?: string
-  /** An item whose Task the launcher refused for text by people outside the repository, with the digest of that
-   *  text: a second press accepts exactly it. */
-  confirm?: { id: string; digest: string }
   error?: string
   fetchedAt?: string
-  /** "owner/name#12" -> what the task launcher answered, for this session. */
-  launched: Record<string, string>
 }
 
 declare module 'claude-code' {
