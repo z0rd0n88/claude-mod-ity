@@ -8,7 +8,7 @@ run-job. This script only starts it, and never puts issue text on a command line
 
 Before starting, it reads the item's text with gh (description, comments and, on a pull request,
 reviews and review comments) and refuses when anyone outside the repository wrote any of it. A pull
-request whose head branch lives in a fork counts as outside text too, since its code is. The refusal
+request whose head branch lives in a fork is refused outright (fork_head): no press accepts it. The refusal
 carries a digest of exactly that outside text (and the head commit); --accept with that digest starts
 the job, and any edit, new comment or new commit since makes the digest differ, so it is refused
 again. The text it checked is saved to a file the job works from, every body quoted so none can pose
@@ -20,7 +20,7 @@ Output:  one JSON line. {"ok": true, "checkout", "session", "attach", "close", "
          {"ok": false, "reason", "detail"}, with "names" and "digest" on outside_voice. Exit 0
          whenever that line was printed; read "ok".
 Reasons: bad_args · missing_tool · no_checkout · ambiguous_checkout · already_running ·
-         unreadable · outside_voice · launch_failed
+         unreadable · outside_voice · fork_head · launch_failed
 Env:     TASK_ROOTS   colon-separated dirs searched for checkouts, 3 levels deep (default: $HOME)
          TASK_SOCKET  tmux server name (default: gh-task)
          TASK_PINS    pin file (default: ~/.config/gh-task-launch/checkouts.tsv)
@@ -94,10 +94,13 @@ def item_text(repo, kind, number):
                   for c in gh_json(at + "/pulls/" + number + "/comments", True)]
         head = gh_json(at + "/pulls/" + number).get("head") or {}
         sha = head.get("sha") or ""
-        # The code is text the job reads too: a head in a fork (or a deleted one) was pushed by people outside the repo.
+        # A head in a fork (or a deleted one) was pushed by people outside the repo, and the job would check it
+        # out with its .claude settings, hooks and MCP config active, so no press can accept it.
         source = (head.get("repo") or {}).get("full_name") or "a deleted fork"
-        inside = source.lower() == repo.lower()
-        parts.append(("Code at commit " + sha, {"user": {"login": source}, "author_association": "COLLABORATOR" if inside else "FORK"}, ""))
+        if source.lower() != repo.lower():
+            refuse("fork_head", repo + "#" + number + " has its branch in " + source
+                   + ". Task does not run code from forks: the job would check it out with its settings and hooks active.")
+        parts.append(("Code at commit " + sha, {"user": {"login": source}, "author_association": "COLLABORATOR"}, ""))
     rows = [(h, (x.get("user") or {}).get("login") or "unknown", x.get("author_association") or "NONE", b or "")
             for h, x, b in parts]
     return rows, sha
