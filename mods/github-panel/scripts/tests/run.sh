@@ -61,6 +61,9 @@ clone "$WORK/home/c/alias" git@github.com-work:acme/alias.git; item acme/alias i
 printf 'acme/alias\t%s\n' "$WORK/home/c/alias" >> "$TASK_PINS"
 run --dry-run acme/alias issue 2
 [ "$RC" = 0 ] && [ "$(field ok)" = True ] && ok "a pin to a clone with an SSH host alias remote is accepted" || bad "alias pin"
+clone "$WORK/home/c/other" git@github.com-work:acme/other.git; item acme/typo issues 2 OWNER octocat
+printf 'acme/typo\t%s\n' "$WORK/home/c/other" >> "$TASK_PINS"
+run --dry-run acme/typo issue 2;       expect "a pin to another repo's alias clone is refused" 0 no_checkout
 printf 'acme/nogit\t%s\n' "$WORK/home/c" >> "$TASK_PINS"; item acme/nogit issues 2 OWNER octocat
 run --dry-run acme/nogit issue 2;      expect "a pin to a folder that is not a clone is refused" 0 no_checkout
 clone "$WORK/home/Projects/spoof" https://notgithub.com/acme/spoof.git; item acme/spoof issues 1 OWNER octocat
