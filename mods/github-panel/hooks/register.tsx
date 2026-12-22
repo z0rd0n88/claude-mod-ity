@@ -219,7 +219,8 @@ export const register: Register = on => {
     const pr = n.kind === 'pr'
     const noun = pr ? 'pull requests' : 'issues'
     const taskButton = (i: Item) =>
-      i.state === 'open' && <Button key={`task:${i.repo}#${i.number}`} onPress={() => void launch($, i, n.kind)}>Task</Button>
+      // The row's own kind: an Issues search can still return pull requests (is:pr)
+      i.state === 'open' && <Button key={`task:${i.repo}#${i.number}`} onPress={() => void launch($, i, i.url.includes('/pull/') ? 'pr' : 'issue')}>Task</Button>
 
     // Details of one item, in place of the list
     const shown = n.open && n.items.find(i => `${i.repo}#${i.number}` === n.open)

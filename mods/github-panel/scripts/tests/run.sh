@@ -21,7 +21,8 @@ fixture() { printf '%s' "$2" > "$FAKE_GH/${1//\//_}.json"; }
 # item <repo> <issues|pulls> <n> <association> <login> [head repo]: an item with no comments (and, for a PR,
 # no reviews, its head at commit c0ffee in the head repo, by default the repo itself)
 item() {
-  fixture "repos/$1/issues/$3" "{\"title\":\"Fix the build\",\"body\":\"Steps: run make\",\"user\":{\"login\":\"$5\"},\"author_association\":\"$4\"}"
+  local pr=''; [ "$2" = pulls ] && pr=",\"pull_request\":{\"url\":\"https://api.github.com/repos/$1/pulls/$3\"}"
+  fixture "repos/$1/issues/$3" "{\"title\":\"Fix the build\",\"body\":\"Steps: run make\",\"user\":{\"login\":\"$5\"},\"author_association\":\"$4\"$pr}"
   fixture "repos/$1/issues/$3/comments" '[[]]'
   [ "$2" = pulls ] && fixture "repos/$1/pulls/$3/reviews" '[[]]' && fixture "repos/$1/pulls/$3/comments" '[[]]' &&
     fixture "repos/$1/pulls/$3" "{\"head\":{\"sha\":\"c0ffee\",\"repo\":{\"full_name\":\"${6:-$1}\"}}}"
@@ -71,6 +72,8 @@ run --dry-run --accept "$D1" acme/sandbox issue 24; expect "an outsider's title 
 item acme/sandbox pulls 23 OWNER octocat stranger/sandbox
 run --dry-run acme/sandbox pr 23;      expect "a pull request from a fork is refused outright" 0 fork_head
 run --dry-run --accept "$(printf '%064x' 1)" acme/sandbox pr 23; expect "--accept does not let fork code through" 0 fork_head
+run --dry-run acme/sandbox issue 23;   expect "a pull request sent as an issue is refused (its reviews would go unchecked)" 0 wrong_kind
+run --dry-run acme/sandbox pr 20;      expect "an issue sent as a pull request is refused" 0 wrong_kind
 item acme/sandbox pulls 25 NONE stranger
 run --dry-run acme/sandbox pr 25; D1=$(field digest)
 run --dry-run --accept "$D1" acme/sandbox pr 25

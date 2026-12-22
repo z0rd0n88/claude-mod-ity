@@ -44,7 +44,11 @@ const searchesIn = (calls: string[][]) => calls.filter(c => c[0] === 'gh' && c[1
 // gh and the launcher, answered by argv
 const answer = (argv: string[]) => {
   if (argv[0] === 'gh' && argv[1] === 'api' && argv[2] === 'user/repos') return ok('acme/web\nacme/api\nzed/solo\n')
-  if (argv[0] === 'gh' && argv[2] === 'prs') return ok(JSON.stringify([row('acme/web', 7, 'Bump the router', { isDraft: false })]))
+  if (argv[0] === 'gh' && argv[2] === 'prs') {
+    return ok(JSON.stringify([row('acme/web', 7, 'Bump the router', { isDraft: false, url: 'https://github.com/acme/web/pull/7' })]))
+  }
+  // An Issues search with is:pr still returns pull requests
+  if (argv[0] === 'gh' && argv.includes('is:pr')) return ok(JSON.stringify([row('acme/web', 8, 'Sneaky PR', { url: 'https://github.com/acme/web/pull/8' })]))
   if (argv[0] === 'gh' && argv.filter(a => a === '--repo').length === 1 && argv.includes('zed/solo')) {
     const limit = Number(argv[argv.indexOf('--limit') + 1])
     return ok(JSON.stringify(Array.from({ length: limit }, (_, i) => row('zed/solo', i + 1, `Solo ${i + 1}`, { author: { login: 'stranger' }, authorAssociation: 'NONE' }))))
@@ -140,6 +144,19 @@ describe('github-panel', () => {
     await pane.unmount()
     pane = await mount()
     expect(await pane.find({ type: 'Text', text: /Started in \/work\/web/ })).toBeDefined()
+
+    // A pull request found from the Issues view is handed over as a pull request, so its reviews are checked
+    await pane.select({ key: 'kind', value: 'issue' })
+    before = searches().length
+    await pane.input({ key: 'query', text: 'is:pr' })
+    await settle(() => searches().length > before)
+    await settle(() => false)
+    await pane.unmount()
+    pane = await mount()
+    await pane.press({ key: 'task:acme/web#8' })
+    const launched = () => calls.filter(c => c.some(a => a.endsWith('/scripts/task-launch')))
+    await settle(() => launched().length === 2)
+    expect(launched()[1]!.slice(-3)).toEqual(['acme/web', 'pr', '8'])
   })
 
   test('owner, filters and search shape the gh query; Details shows the description; Show more raises the limit', async ($, on) => {

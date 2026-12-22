@@ -20,7 +20,7 @@ Output:  one JSON line. {"ok": true, "checkout", "session", "attach", "close", "
          {"ok": false, "reason", "detail"}, with "names" and "digest" on outside_voice. Exit 0
          whenever that line was printed; read "ok".
 Reasons: bad_args · missing_tool · no_checkout · ambiguous_checkout · already_running ·
-         unreadable · outside_voice · fork_head · launch_failed
+         unreadable · wrong_kind · outside_voice · fork_head · launch_failed
 Env:     TASK_ROOTS   colon-separated dirs searched for checkouts, 3 levels deep (default: $HOME)
          TASK_SOCKET  tmux server name (default: gh-task)
          TASK_PINS    pin file (default: ~/.config/gh-task-launch/checkouts.tsv)
@@ -83,6 +83,10 @@ def item_text(repo, kind, number):
     """Every piece of the item's text the job could act on: (heading, login, association, body)."""
     at = "repos/" + repo
     item = gh_json(at + "/issues/" + number)
+    # The kind decides which text is checked (reviews, the head), so it comes from GitHub, not from the caller.
+    if bool(item.get("pull_request")) != (kind == "pr"):
+        refuse("wrong_kind", repo + "#" + number + " is " + ("a pull request" if item.get("pull_request") else "an issue")
+               + ", not " + ("a pull request" if kind == "pr" else "an issue"))
     # The title is text the job reads too: hashed and quoted like a body, never written as a heading.
     parts = [("Title", item, item.get("title")), ("Description", item, item.get("body"))]
     parts += [("Comment, " + c.get("created_at", ""), c, c.get("body")) for c in gh_json(at + "/issues/" + number + "/comments", True)]
