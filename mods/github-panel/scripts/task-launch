@@ -244,9 +244,10 @@ def main(argv):
     # already-running server).
     keep = ENV_KEEP | {k for k in os.environ.get("TASK_KEEP_ENV", "").split(":") if k}
     env = {k: v for k, v in os.environ.items() if k in keep or k.startswith(ENV_KEEP_PREFIXES)}
-    r = subprocess.run(tmux + ["new-session", "-d", "-s", name, "-c", path, "-e", "CLAUDE_FLAGS=" + FLAGS,
+    # cwd, not -c: tmux expands "#" formats in -c, so a path like x##y would start the job in x#y
+    r = subprocess.run(tmux + ["new-session", "-d", "-s", name, "-e", "CLAUDE_FLAGS=" + FLAGS,
                                "claude " + FLAGS + " " + shlex.quote(prompt)],
-                       env=env, capture_output=True, text=True)
+                       cwd=path, env=env, capture_output=True, text=True)
     if r.returncode != 0:
         refuse("launch_failed", (r.stderr or r.stdout).strip() or "tmux refused to start the session")
     time.sleep(1.5)  # a claude that cannot start exits at once and takes the session with it

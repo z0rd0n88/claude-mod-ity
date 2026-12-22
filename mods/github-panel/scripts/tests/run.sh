@@ -117,6 +117,11 @@ grep -q 'Steps: run make' "$SNAP" && grep -q 'by octocat (OWNER)' "$SNAP" && ok 
 [ "$(tail -n 1 "$FAKE_OUT")" = 0 ] && ok "the caller's other CLAUDE* vars are scrubbed" || bad "env scrub"
 grep -qx 'PLANT=unset GH=gh-test-token' "$FAKE_OUT" && ok "the job gets gh's token but no other secret" || bad "env allowlist"
 run acme/sandbox issue 12;             expect "a second press while it runs is refused" 0 already_running
+# tmux reads -c as a format: a "#" in the path must not move the job to another folder
+clone "$WORK/home/Projects/x##y" git@github.com:acme/hashy.git; mkdir -p "$WORK/home/Projects/x#y"
+item acme/hashy issues 5 OWNER octocat; rm -f "$FAKE_OUT"
+run acme/hashy issue 5; sleep 1
+[ "$(field ok)" = True ] && [ "$(sed -n 1p "$FAKE_OUT" 2>/dev/null)" = "$WORK/home/Projects/x##y" ] && ok "a '#' in the checkout path does not move the job" || bad "hash path: $(sed -n 1p "$FAKE_OUT" 2>/dev/null)"
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
