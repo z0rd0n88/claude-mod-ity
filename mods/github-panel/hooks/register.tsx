@@ -282,7 +282,7 @@ export const register: Register = on => {
     const noun = pr ? 'pull requests' : 'issues'
     const taskButton = (i: Item) =>
       // The row's own kind: an Issues search can still return pull requests (is:pr)
-      i.state === 'open' && <Button key={`task:${i.repo}#${i.number}`} onPress={() => void launch($, i, i.url.includes('/pull/') ? 'pr' : 'issue')}>Task</Button>
+      i.state === 'open' && <Button key={`task:${i.repo}#${i.number}`} onPress={() => void launch($, i, /\/pull\/\d+$/.test(i.url) ? 'pr' : 'issue')}>Task</Button>
 
     // Details of one item, in place of the list
     const shown = n.open && n.items.find(i => `${i.repo}#${i.number}` === n.open)
@@ -313,6 +313,7 @@ export const register: Register = on => {
       return (
         <Box flexDirection="column">
           <Button key="back" onPress={() => void showHidden($, false)}>Back</Button>
+          {n.error && <Text color="red">{n.error}</Text>}
           {n.hidden.length === 0 && <Text dimColor>No hidden repositories.</Text>}
           {n.hidden.map(r => (
             <Box key={r} alignItems="center" gap={1}>
