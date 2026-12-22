@@ -60,7 +60,14 @@ wait_for() {
 }
 matches() { shows -E -- "$PATTERN"; }
 # Every file of a mod with its hash. The engine writes .claude-plugin/types at load, so that folder is left out.
-fingerprint() { (cd "$1" && find -L . -type f -not -path './.claude-plugin/types/*' -print0 | sort -z | xargs -0 -r sha256sum | sed "s|  \./|  $1/|"); }
+fingerprint() { find -L "$1" -type f -print0 | grep -zvF "$1/.claude-plugin/types/" | sort -z | xargs -0 -r sha256sum; }
+check_above() {
+  local d; d=$(dirname "$1")
+  while :; do
+    for f in CLAUDE.md CLAUDE.local.md .claude .mcp.json; do [ -e "$d/$f" ] && die "$d/$f would load into the session; remove it, or set XDG_RUNTIME_DIR or TMPDIR to another folder"; done
+    [ "$d" = / ] && return 0; d=$(dirname "$d")
+  done
+}
 seconds() { [[ ${1:-60} =~ ^[0-9]+$ ]] || die "seconds must be a whole number: $1"; echo "${1:-60}"; }
 
 [ -L "$ROOT" ] && die "$ROOT is a symlink; refusing to write evidence there"
@@ -82,15 +89,12 @@ case $cmd in
     [ -e "$OUT" ] && mv -T "$OUT" "$OUT.$(date +%s%N)"
     mkdir -p "$OUT"
     # The session's working folder: private, and outside HOME, whose ~/.claude/CLAUDE.md Claude would read as the
-    # instructions of a parent folder. Claude reads CLAUDE.md and .claude/ from every folder above it, and anyone can
-    # write into /tmp, so launch refuses when one of them sits above the folder.
-    WORK=$(realpath "$(mktemp -d "${TMPDIR:-/tmp}/claude-mod-ity-work.XXXXXX")")
+    # instructions of a parent folder. Claude reads CLAUDE.md and .claude/ from every folder above it. XDG_RUNTIME_DIR
+    # (/run/user/<uid>) has only root-owned folders above it; anyone can write into /tmp, so launch refuses when one of
+    # them sits above the folder, and checks again once the session is up.
+    WORK=$(realpath "$(mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/claude-mod-ity-work.XXXXXX")")
     printf '%s\n' "$WORK" > "$OUT/work-dir"
-    d=$(dirname "$WORK")
-    while :; do
-      for f in CLAUDE.md CLAUDE.local.md .claude .mcp.json; do [ -e "$d/$f" ] && die "$d/$f would load into the session; remove it or set TMPDIR to another folder"; done
-      [ "$d" = / ] && break; d=$(dirname "$d")
-    done
+    check_above "$WORK"
     id=$(cat /proc/sys/kernel/random/uuid)
     printf '%s\n' "$id" > "$OUT/session-id"
     printf '%s\n' "${mods[@]}" > "$OUT/mods"
@@ -101,7 +105,12 @@ case $cmd in
     # arguments, which other users can read. github-panel runs gh, which may sign in with GH_TOKEN; nothing else gets it.
     # No user settings either, so the user's hooks and installed plugins stay out of the result.
     allow=" HOME PATH LANG CLAUDE_CONFIG_DIR TMUX_TMPDIR "
-    for mod in "${mods[@]}"; do [ "$(basename "$mod")" = github-panel ] && allow+="GH_TOKEN "; done
+    # Only when every loaded mod's manifest names github-panel: any other mod in the session could read the token.
+    gh_only=yes
+    for mod in "${mods[@]}"; do
+      [ "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("name"))' "$mod/.claude-plugin/plugin.json")" = github-panel ] || gh_only=no
+    done
+    [ $gh_only = yes ] && allow+="GH_TOKEN "
     # env -u takes names, never values. Read from env -0, so names that are not shell names are dropped too.
     drop=()
     while IFS= read -r -d '' kv; do n=${kv%%=*}; [[ $allow == *" $n "* ]] || drop+=(-u "$n"); done < <(env -0)
@@ -113,6 +122,7 @@ case $cmd in
     [ $rc = 2 ] && { exited; t kill-server; exit 1; }
     [ $rc = 1 ] && { screen >&2; t kill-server; die "no prompt box after 60 s; the screen is above"; }
     shows -E 'Quick safety check|trust this folder' && { t kill-server; die "Claude asks whether to trust $WORK. Ask the user to answer it once in a terminal."; }
+    ( check_above "$WORK" ) || { t kill-server; exit 1; }
     echo "ready: run=$RUN session=$id evidence=$OUT"
     ;;
   doctor)

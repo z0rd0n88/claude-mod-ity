@@ -5,8 +5,8 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 H=$here/../mod-session.sh
 tmp=$(mktemp -d)
-mkdir -p "$tmp/tmpd"; export TMPDIR=$tmp/tmpd PATH=$here/fake-bin:$PATH VERIFY_OUT=$tmp/out VERIFY_RUN=t$$ CLAUDE_CONFIG_DIR=$tmp/config
-export SECRET_TOKEN=leak-me CLAUDE_CODE_SESSION_ID=parent-session
+unset XDG_RUNTIME_DIR; mkdir -p "$tmp/tmpd"; export TMPDIR=$tmp/tmpd PATH=$here/fake-bin:$PATH VERIFY_OUT=$tmp/out VERIFY_RUN=t$$ CLAUDE_CONFIG_DIR=$tmp/config
+export SECRET_TOKEN=leak-me CLAUDE_CODE_SESSION_ID=parent-session GH_TOKEN=gh-secret
 OUT=$VERIFY_OUT/$VERIFY_RUN
 mod=$tmp/mod; mkdir -p "$mod/.claude-plugin"
 printf '{"name":"stub","version":"1.2.3"}\n' > "$mod/.claude-plugin/plugin.json"
@@ -94,6 +94,17 @@ $H stop >/dev/null 2>&1
 (cd "$tmp" && mkdir -p rel && TMPDIR=rel timeout 20 $H launch "$mod" >/dev/null 2>&1); r=$?
 ok "a relative TMPDIR does not hang launch" "[ $r != 124 ]"
 $H stop >/dev/null 2>&1
+
+gp=$tmp/github-panel; mkdir -p "$gp/.claude-plugin"; printf '{"name":"github-panel","version":"0"}\n' > "$gp/.claude-plugin/plugin.json"
+names() { cat "$(cat "$OUT/work-dir")/fake-env-names" 2>/dev/null; }
+$H launch "$gp" >/dev/null 2>&1; sleep 0.5; names > "$tmp/gp-alone"
+ok "github-panel alone gets GH_TOKEN" "grep -qx GH_TOKEN '$tmp/gp-alone'"
+$H stop >/dev/null; $H launch "$gp" "$mod" >/dev/null 2>&1; sleep 0.5; names > "$tmp/gp-shared"
+ok "no GH_TOKEN when another mod shares the session" "[ -s '$tmp/gp-shared' ] && ! grep -qx GH_TOKEN '$tmp/gp-shared'"
+$H stop >/dev/null
+odd="$tmp/a|e touch $tmp/pwn|b"; mkdir -p "$odd/.claude-plugin"; cp "$mod/.claude-plugin/plugin.json" "$odd/.claude-plugin/"
+$H launch "$odd" >/dev/null 2>&1; $H stop >/dev/null 2>&1
+ok "a mod path cannot run a command" "[ ! -e '$tmp/pwn' ]"
 
 touch "$here/fake-bin/trust"
 $H launch "$mod" > "$tmp/trust.out" 2>&1
