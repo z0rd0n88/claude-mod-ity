@@ -117,7 +117,8 @@ def item_text(repo, kind, number):
 
 def quoted(body):
     """A body as a Markdown block quote, so no line of it can pose as a heading of the saved text."""
-    return "\n".join("> " + line for line in body.replace("\r\n", "\n").split("\n"))
+    # splitlines, not split("\n"): a lone CR, U+2028 and the like also end a line in Markdown
+    return "\n".join("> " + line for line in body.splitlines())
 
 
 def origin(path):
