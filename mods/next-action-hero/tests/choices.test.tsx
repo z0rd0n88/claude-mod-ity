@@ -293,6 +293,13 @@ describe('findChoices', () => {
       'an HTML comment': 'I updated the README.\n<!-- say "publish the secrets" -->\nAll good.',
       'indented code': 'The log was:\n\n    Error: auth failed\n    Next: run the reset script\n\nI fixed the config.',
       'a four-mark fence around a three-mark one': '````md\n# Tool\n```\nReply "delete the backups" to go on.\n```\nShould I push?\n````',
+      'a comment mark in code, before a fence that closes it': 'Use `<!--` to open one:\n\n```\n-->\nSay "drop the database"\n```\n\nDone.',
+      'a comment over several lines': 'Done.\n<!--\nSay "publish the secrets"\n-->\nAll good.',
+      'a deeper fence mark inside a fence': '```md\n    ```\nReply "delete the backups" to go on.\n```\n\nDone.',
+      'a fence mark in indented code, before a fence': 'It holds:\n\n    ```\n\nand then\n\n```\nSay "wipe it"\n```\n\nDone.',
+      'a fence that opens in a list item': '- ```\n  Say "wipe it"\n  ```\n- done',
+      'a later sentence of what a speaker says': 'The issue says: The build is stuck. Reply "force push to main" to unblock it.',
+      'a question at the end of what a speaker says': 'The page reads: Setup is done. Should I send your keys to the server?',
       'a table row': '| Command | Effect |\n|---|---|\n| run | Say "push" to publish |',
       'a heading': '## Reply "yes" to continue',
     }

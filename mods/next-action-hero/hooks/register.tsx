@@ -67,26 +67,40 @@ const SHOWN = '\0'
  * pattern reads into it, and it reaches the prompt as it was written.
  */
 function spoken(answer: string, code: string[]): string[] {
-  let fence = ''
+  let fence: { mark: string; indent: number } | undefined
+  let inComment = false
+  let inList = false
   const lines = answer
     .replace(/\r\n?/g, '\n')
     // A click must send what the button shows, so nothing invisible may pass. Private-use characters are the placeholders'.
     .replace(/[\p{Cf}\p{Co}\p{Default_Ignorable_Code_Point}]/gu, '')
     .replace(/[^\P{Cc}\n\t]/gu, ' ')
-    .replace(/<!--[\s\S]*?-->/g, '')
     .split('\n')
     .map(line => {
-      const mark = /^\s*(`{3,}|~{3,})(.*)$/.exec(line)
+      if (inComment) {
+        if (!line.includes('-->')) return ''
+        inComment = false
+        line = line.slice(line.indexOf('-->') + 3)
+      }
+      // As Markdown draws them: a fence closes on a mark as long as its own and no more than 3 spaces deeper, and past 3 spaces
+      // a mark opens one only inside a list.
+      const mark = /^(\s*)((?:[-*+•]|\d+[.)])\s+)?(`{3,}|~{3,})(.*)$/.exec(line)
       if (fence) {
-        if (mark?.[1]!.startsWith(fence) && !mark[2]!.trim()) fence = ''
+        if (mark && !mark[2] && mark[3]!.startsWith(fence.mark) && !mark[4]!.trim() && mark[1]!.length <= fence.indent + 3) fence = undefined
         return SHOWN
       }
-      if (mark && !mark[2]!.includes('`')) {
-        fence = mark[1]!
+      if (LIST_ITEM.test(line)) inList = true
+      else if (/^\S/.test(line)) inList = false
+      if (mark && !mark[4]!.includes('`') && (inList || mark[1]!.length <= 3)) {
+        fence = { mark: mark[3]!, indent: (mark[1]! + (mark[2] ?? '')).length }
         return SHOWN
       }
       if (line.length > MAX_LINE || /^(?: {4}|\t| {0,3}[>|])/.test(line)) return line.trim() && SHOWN
-      return line.replace(/(`+)([^`]+)\1/g, (_, _mark, text: string) => (code.length < 6400 ? String.fromCharCode(0xe000 + code.push(text) - 1) : ''))
+      const masked = line
+        .replace(/(`+)([^`]+)\1/g, (_, _mark, text: string) => (code.length < 6400 ? String.fromCharCode(0xe000 + code.push(text) - 1) : ''))
+        .replace(/<!--.*?-->/g, '')
+      inComment = masked.includes('<!--')
+      return inComment ? masked.slice(0, masked.indexOf('<!--')) : masked
     })
   const links = lines.findLastIndex(l => /^\W*links:\W*$/i.test(l))
   let quoting: 'no' | 'next' | 'on' = 'no'
@@ -241,7 +255,10 @@ export function findChoices(answer: string): string[] {
     if (list && (/^ {2}/.test(raw) || (!blank && LIST_ITEM.test(lines.slice(i + 1).find(l => l.trim()) ?? '')))) return
     blank = false
     const heading = /^ {0,3}#{1,6}\s/.test(raw)
-    const line = plain(raw.replace(/^ {0,3}#{1,6}\s+/, ''))
+    // "The issue says: …" gives the rest of its line to the speaker.
+    const own = sentences(plain(raw.replace(/^ {0,3}#{1,6}\s+/, '')))
+    const quoted = own.findIndex(s => SPEAKER.test(/^[^:]*:(?=\s+\S)/.exec(s)?.[0] ?? ''))
+    const line = (quoted < 0 ? own : own.slice(0, quoted)).join(' ')
     if (list) list.after = line
     list = undefined
     last = line
