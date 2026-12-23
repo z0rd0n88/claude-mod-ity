@@ -72,6 +72,7 @@ const SHOWN = '\0'
 function spoken(answer: string, code: string[]): string[] {
   let fence: { mark: string; column: number } | undefined
   let unsure = false
+  let inShown = false
   const lines = answer
     .replace(/\r\n?/g, '\n')
     // A click must send what the button shows, so nothing invisible may pass. Private-use characters are the placeholders'.
@@ -81,10 +82,12 @@ function spoken(answer: string, code: string[]): string[] {
     .map(line => {
       const lead = /^\s*(?:(?:[-*+•]|\d+[.)])\s+)?/.exec(line)![0]
       const [mark, info] = /^(`{3,}(?=[^`]*$)|~{3,})(.*)$/.exec(line.slice(lead.length))?.slice(1) ?? []
+      if (mark && lead.includes('\t')) unsure = true
       if (fence) {
-        if (line.trim() && lead.length < fence.column) unsure = true
+        const indent = line.search(/\S/)
+        if (indent >= 0 && indent < fence.column) unsure = true
         if (mark?.startsWith(fence.mark)) {
-          if (info!.trim() || lead.length !== fence.column) unsure = true
+          if (info!.trim() || lead.trim() || indent !== fence.column) unsure = true
           fence = undefined
         }
         return SHOWN
@@ -93,13 +96,21 @@ function spoken(answer: string, code: string[]): string[] {
         fence = { mark, column: lead.length }
         return SHOWN
       }
-      if (line.length > MAX_LINE || /^(?: {4}| {0,3}[>|]|\t)/.test(line)) return line.trim() && SHOWN
-      const masked = line
-        .replace(/(`+)([^`]+)\1/g, (_, _mark, text: string) => (code.length < 6400 ? String.fromCharCode(0xe000 + code.push(text) - 1) : ''))
-        .replace(/<!--.*?-->/g, '')
+      // Markdown adds the lines right under a block quote to it, up to a blank one.
+      inShown = /^ {0,3}>/.test(line) || (inShown && !!line.trim())
+      const isLong = line.length > MAX_LINE
+      const masked = isLong
+        ? line
+        : line
+            .replace(/(`+)([^`]+)\1/g, (_, _mark, text: string) => (code.length < 6400 ? String.fromCharCode(0xe000 + code.push(text) - 1) : ''))
+            .replace(/<!--.*?-->/g, '')
       if (masked.includes('<!--')) unsure = true
-      return masked
+      const isShown = isLong || inShown || /^(?: {4}| {0,3}[\t|])/.test(line)
+      // An unpaired backtick may open code that runs on over the line break.
+      if (masked.includes('`')) inShown = true
+      return isShown ? line.trim() && SHOWN : masked
     })
+  if (fence) unsure = true
   if (unsure) return []
   const links = lines.findLastIndex(l => /^\W*links:\W*$/i.test(l))
   let quoting: 'no' | 'next' | 'on' = 'no'
