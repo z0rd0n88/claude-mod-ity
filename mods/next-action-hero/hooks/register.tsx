@@ -11,39 +11,104 @@ const shownFor = atom({ plugin: 'next-action-hero', key: 'turnId' } as const, ''
 const boxed = atom({ plugin: 'next-action-hero', key: 'boxed' } as const, false)
 
 const MAX = 8
-// A button shows its whole text, the exact prompt a click sends; a longer choice is dropped, never cut.
+// A button shows its whole text, the exact prompt a click sends; a longer choice is never drawn.
 const MAX_CHARS = 160
+// Past this a line is data, and the patterns below slow down on it.
+const MAX_LINE = 2000
 
-// A yes/no question opens with one of these.
-const YES_NO = /^(?:should|shall|can|may) (?:i|we)\b|^(?:want|ok|okay) (?:me )?to\b|^(?:do|would) you (?:want|like)\b|^ready (?:for me )?to\b/i
-// The answer's closing question opens with one of these when it asks yes or no. Only the closing one: mid-answer they are prose.
-const CLOSING_YES_NO = /^(?:have|has|did|does|do|is|are|was|were) (?:you|it|they|the|this|that|these|those|both|all)\b/i
-// An order to pick, and the cue its options follow: "Pick one: A or B", "select between A and B". In prose the verb comes mid-sentence.
-const PICK = /^(?:\W*next\W+|please\s+)?(?:pick|choose|select|decide)(?:\s+(?:one|one of|from|between)\s*:\s*|\s+(?:one of|between)\s+|\s*:\s*|\s+(?=options?\s))(?:options?\s+)?(.+)$/i
-// Say "push", reply "keep", "drop" or "redact", tell me "looks good": each quote is a button. Only as an order to the reader:
-// after punctuation or a joining word. 'The logs say "x"' and 'ask it to reply "x"' quote someone else.
-const SAY = /(?:\bto say|(?:^|[^\w\s]\s*|\b(?:then|or|and|just|please|can|you)\s+)(?:say|reply(?:\s+with)?|tell me))\s+((?:["“][^"”\n]{1,60}["”](?:\s*,)?\s*(?:or\s+)?)+)/gi
-const QUOTED = /["“]([^"”\n]{1,60})["”]/g
-// Later on the same line: say "all" to update them, or "remove stale" to clean up.
-const OR_SAY = /\bor\s+["“]([^"”\n]{1,60})["”]/gi
-const LIST_ITEM = /^\s*(?:[-*+•]|\d+[.)])\s+(.+)$/
-// A line that introduces the list under it as choices: a : line names a decision, or it asks for the number.
-const LIST_CUE = /\b(?:options?|choose|pick)\b.*:\W*$|\b(?:decide|decisions?|still open|waiting on you|your call)\b.*:\s*$|\breply with (?:the|a) (?:number|letter)\b/i
-// So does a question that asks the reader or offers Claude's work. One that explains ("Why did it fail?") does not.
-const LIST_QUESTION = /^(?!\W*(?:why|how|what (?:did|does|changed|happened))\b).*\b(?:which|whose|who|next|you|i|me|we)\b.*\?$/i
-// Or the line right after the list asks which of it.
-const LIST_ASKED_AFTER = /\bwhich (?:one|option|approach|of (?:these|those|them)|would you)\b.*\?/i
-// A Next: step that waits on your words: a pick, a pasted result, something to tell Claude. Tested before "I'll": "pick one, and I'll
+// A yes/no question opens with an offer, or asks how things stand.
+const OFFER = /^(?:(?:should|shall|can|may) (?:i|we)(?! ask)|(?:want|ok|okay) (?:me )?to|(?:do|would) you (?:want|like)|ready (?:for me )?to)\b/i
+const YES_NO = new RegExp(`${OFFER.source}|^(?:have|has|did|does|do|is|are|was|were) (?:you|it|they|the|this|that|these|those|both|all)\\b`, 'i')
+// An "or" that joins no options: "or not?", "one or two tests".
+const PLAIN_OR = /\bwhether or not\b|\bor not(?=\?)|(?<![\w,.])(?:\d|one|two|three|four) or (?:\d|two|three|four|five|so|more)(?= \w)/gi
+// Someone else is talking: "The page says: …", "It reads: …", "The log's last line is: …".
+const SPEAKER = /\b(?:says|said|reads|asks|asked|tells|told|contains|ha[sd] this|lists|states|prints|printed|(?:shows|showed)(?=[^,;]*:)|ends|wonder|comment|line is)\b/i
+
+const LIST_ITEM = /^( {0,3})(?:[-*+•]|\d+[.)])\s+(.+)$/
+// A line that asks the reader to choose from the list beside it. "Which files did I change?" reports.
+const LIST_ASK = new RegExp(
+  [
+    /^which(?: \w+)?\?$/,
+    /\bwhich (?:one|option|approach|of (?:these|those|them))\b.*[?:]$/,
+    /\b(?:which|how|who|whose)\b.*\b(?:(?:should|shall) (?:i|we)|(?:would|do) you (?:like|prefer|want|rather))\b.*[?:]$/,
+    /\bwhat (?:would you (?:like|prefer|rather)|do you (?:want|prefer)|should (?:i|we) (?:do|start|use|fix|tackle|work|pick|build|try))\b.*[?:]$/,
+    /^(?:(?:would you like|do you want|want) me to|should i):$/,
+    /\breply with (?:the|a) (?:number|letter)\b/,
+    /^(?:please )?(?:pick|choose) (?:one|between|from)\b.*:$/,
+    /^(?:(?:there are|here are|you have|i see) )?(?:(?:the|your|two|three|four|\d) )?(?:options?|choices)(?: here| now)?:$/,
+  ].map(r => r.source).join('|'),
+  'i',
+)
+// A line that says the list under it waits on the reader.
+const LIST_OPEN = /\b(?:still open|waiting on you|your (?:call|decisions?|pick)|(?:needs?|for) you to (?:decide|pick|choose)|to decide|open (?:questions|decisions))\b[^?]*:$/i
+
+const QUOTE = /["“]([^"”]{1,60})["”]/g
+// Say "push", reply "keep", "drop" or "redact", tell me "looks good": an order to the reader opens its clause with the verb.
+const SAY = /(^|[.;]\s+|,\s+|\bthen\s+|\bor\s+(?:just\s+)?)(?:please\s+)?(?:say|reply(?:\s+with)?|tell me)\s+((?:["“][^"”]{1,60}["”](?:\s*,)?\s*(?:or\s+)?)+)([^;]*)/gi
+// After a comma only once a time or a condition opened the sentence: 'when you're ready, say "sync"', not 'In Slack, say "done"'.
+const WHEN = /^(?:when|once|after|if|before|otherwise)\b/i
+// Pick one: A, B or C. Select between option A, B and C.
+const PICK = /^(?:please\s+)?(?:pick|choose|select|decide)\s+(?:one(?:\s+of(?:\s+(?:these|them))?)?\s*:\s*|(?:one of|between)\s+options?\s+)(.+)$/i
+
+const NEXT = /^\W*next\W*:[\s*_]*(.+)$/i
+// Nothing for you to report: no step, someone else's step, or a step not to take yet.
+const NEXT_IDLE = /^(?:nothing|none|no|wait|we|i['’]m)\b|\b(?:not|never|cannot|until)\b|n['’]t\b/i
+// A step that waits on your words: a pick, a pasted result, something to tell Claude. Tested before "I'll": "pick one, and I'll
 // write it" waits on you. Pasting the text above, or into a session, is a task; "tell me when" is a report, "tell me if" a check.
-const NEXT_NEEDS_YOU = /\b(?:(?:reply with|pick|choose|decide|send me|share)\b|paste\b(?!.*\b(?:above|below|into)\b)|tell me (?!when|once|(?:if|whether) (?!to\b)))/i
-const NEXT_CHECK = /\b(?:check|look|confirm|verify|try|make sure|see (?:if|whether)|tell me (?:if|whether))\b/i
+const NEXT_NEEDS_YOU = /\b(?:reply with|pick|choose|decide|share|give me|provide|describe|answer (?:the|my|these|those)|approve|reject|let me know|confirm\b.*\band I(?:['’]ll| will)|your call|which|I(?:['’]ll| will) need|you (?:want|prefer)|(?:enter|type) (?:your|the|a|what)|send (?:me|us|your|the (?:output|result))|say (?:whether|what|how)|paste\b(?!.*\b(?:above|below|into)\b)|tell me (?!when|once|(?:if|whether) (?!to\b)))\b/i
+const NEXT_CHECK = /\b(?:check(?! (?:out|in)\b)|look(?! up\b|-)|confirm|verify|try|make sure|see (?:if|whether)|tell me (?:if|whether))\b/i
+
+// Stands for text the answer shows and does not say. No answer holds one: control characters are cleared first.
+const SHOWN = '\0'
+
+/**
+ * The lines in which Claude speaks to the reader. Code blocks, block quotes, tables and over-long lines become SHOWN, as does the
+ * paragraph under a line like "The page says:". Inline code becomes one placeholder character, its text pushed to `code`: no
+ * pattern reads into it, and it reaches the prompt as it was written.
+ */
+function spoken(answer: string, code: string[]): string[] {
+  let fence = ''
+  const lines = answer
+    .replace(/\r\n?/g, '\n')
+    // A click must send what the button shows, so nothing invisible may pass. Private-use characters are the placeholders'.
+    .replace(/[\p{Cf}\p{Co}\p{Default_Ignorable_Code_Point}]/gu, '')
+    .replace(/[^\P{Cc}\n\t]/gu, ' ')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .split('\n')
+    .map(line => {
+      const mark = /^\s*(`{3,}|~{3,})(.*)$/.exec(line)
+      if (fence) {
+        if (mark?.[1]!.startsWith(fence) && !mark[2]!.trim()) fence = ''
+        return SHOWN
+      }
+      if (mark && !mark[2]!.includes('`')) {
+        fence = mark[1]!
+        return SHOWN
+      }
+      if (line.length > MAX_LINE || /^(?: {4}|\t| {0,3}[>|])/.test(line)) return line.trim() && SHOWN
+      return line.replace(/(`+)([^`]+)\1/g, (_, _mark, text: string) => (code.length < 6400 ? String.fromCharCode(0xe000 + code.push(text) - 1) : ''))
+    })
+  const links = lines.findLastIndex(l => /^\W*links:\W*$/i.test(l))
+  let quoting: 'no' | 'next' | 'on' = 'no'
+  let blank = true
+  return (links > 0 ? lines.slice(0, links) : lines).map(line => {
+    const text = line.trim()
+    if (quoting === 'on' && (line === SHOWN || (blank && text && !LIST_ITEM.test(line)))) quoting = 'no'
+    blank = !text
+    if (!text) return ''
+    if (quoting === 'next') quoting = line === SHOWN ? 'no' : 'on'
+    if (quoting === 'on') return SHOWN
+    if (/:\W*$/.test(text) && SPEAKER.test(text)) quoting = 'next'
+    return line
+  })
+}
 
 /** Markdown down to the words a person reads. */
 function plain(s: string): string {
   return s
     .replace(/!?\[([^[\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/`([^`]*)`/g, '$1')
-    .replace(/\*\*|^\*|\*$/g, '')
+    .replace(/\*\*(\S(?:.*?\S)?)\*\*/g, '$1')
+    .replace(/(^|[\s("“])\*([^\s*](?:[^*]*[^\s*])?)\*(?=\W|$)/g, '$1$2')
     .replace(/^_([^_]+)_$/, '$1')
     .replace(/\s+/g, ' ')
     .trim()
@@ -53,137 +118,185 @@ function sentences(line: string): string[] {
   return line.split(/(?<=[.?!])\s+(?=[A-Z"“])/).map(s => s.trim()).filter(Boolean)
 }
 
+const wordCount = (s: string): number => s.trim().split(/\s+/).length
+
 /** "A, B, and C" / "A or B" -> its parts, or [] when it is not a short list. */
 function splitOptions(s: string): string[] {
   const parts = s
     .replace(/[.?!:]+$/, '')
     .replace(/,?\s+and I(?:['’]ll| will| can)\b.*$/i, '')
-    .split(/\s*,\s*(?:and\s+|or\s+)?|\s+(?:or|and)\s+/i)
+    .split(/\s*,\s+(?:and\s+|or\s+)?|\s+(?:or|and)\s+/i)
     .map(p => p.trim())
     .filter(Boolean)
-  return parts.length >= 2 && parts.every(p => p.split(' ').length <= 6) ? parts : []
+  return parts.length >= 2 && parts.every(p => wordCount(p) <= 6) ? parts : []
+}
+
+/** The lead-in goes ("Question for you: should I …?"), and so does the whole question when the lead-in quotes someone. */
+function withoutLeadIn(q: string): string {
+  const lead = /^.*?:\s+/.exec(q)?.[0] ?? ''
+  return SPEAKER.test(lead) ? '' : q.slice(lead.length)
 }
 
 /**
- * The answer's closing "A, or B?" -> [A, B], or [] when it has none.
- * Only the last sentence of the last line (above a Links: footer): a question mid-answer is prose.
- * Split at ", or " the options have no word cap: they are whole replies ("Do signup/auth next on one form").
- * "A or B?" and "A, B or C?" split only after an opener ("Should I", "What next:") and into short options, since commas and "or" join prose too.
+ * The closing "A, or B?" -> [A, B], or [] when it does not split into whole replies.
+ * Split at ", or " the options have no word cap: "Do signup/auth next on one form".
+ * Commas and a bare "or" join prose too ("the local or remote branch"), so those split only after an opener ("Should I", "What
+ * next:"), and a bare "or" only between two words or before a way to hold off: "merge it now or wait for review".
  */
-function eitherOr(q: string): string[] {
-  if (!q.endsWith('?') || !/\sor\s/i.test(q) || /\bor (?:not\?|(?:so|more|two)\b)|\bwhether or not\b/i.test(q)) return []
-  const asked = q.slice(0, -1)
-  const body = asked
-    .replace(/^.*:\s+/, '')
-    .replace(YES_NO, '')
-    .replace(/^\s*(?:me\s+)?to\s+/i, '')
+function eitherOr(question: string): string[] {
+  const q = withoutLeadIn(question)
+  if (!q.endsWith('?') || !/\sor\s/i.test(q.replace(PLAIN_OR, ''))) return []
+  const body = q.slice(0, -1).replace(OFFER, '').replace(/^\s*(?:me\s+)?to\s+/i, '').trim()
   let parts = body.split(/,\s+or\s+/i)
-  if (parts.length < 2 || parts.some(p => p.includes(','))) {
-    if (body === asked || /\b(?:whether|if|that|which|then|before|after|once)\b/i.test(body)) return []
-    // With ", or C" at the end the commas divide, and an "or" inside an option stays: "the Docker or Podman setup".
-    parts = body.split(/,\s+or\s/i.test(body) ? /\s*,\s*(?:or\s+)?/i : /\s*,\s*|\s+or\s+/i)
-    if (parts.some(p => p.trim().split(/\s+/).length > 6)) return []
+  if (parts.length !== 2 || parts.some(p => /,\s/.test(p))) {
+    if (body === question.slice(0, -1) || /\b(?:whether|if|that|which|then|before|after|once|and)\b/i.test(body)) return []
+    if (/,\s/.test(body)) {
+      // With ", or C" at the end the commas divide, and an "or" inside an option stays: "the Docker or Podman setup".
+      parts = body.split(/,\s+or\s/i.test(body) ? /,\s+(?:or\s+)?/i : /,\s+|\s+or\s+/i)
+    } else {
+      parts = body.split(/\s+or\s+/i)
+      const words = parts.map(wordCount)
+      if (parts.length !== 2 || !(words.every(n => n === 1) || (words[0]! > 1 && /^(?:wait|leave|keep|stop|skip|hold|do nothing)\b/i.test(parts[1]!)))) return []
+    }
+    if (parts.some(p => wordCount(p) > 6)) return []
   }
   parts = parts.map(p => p.trim().replace(/^(?:would you rather|do you want (?:me )?to|should i|shall i)\s+/i, ''))
   // Not an option: a part with an unmatched bracket, cut from "(Yes, or Not now)"; a part that is its own question ("is a restart
   // enough"). A first part may open "Do" or "Have" as an order: "Do signup next".
   const open = (p: string): boolean => (p.match(/\(/g)?.length ?? 0) !== (p.match(/\)/g)?.length ?? 0)
-  const asks = (p: string, i: number): boolean => /^(?:is|are|was|were|does|did|can|could|will|would|should|has)\b/i.test(p) || (i > 0 && /^(?:do|have)\b/i.test(p))
-  if (parts.some((p, i) => !p || p.length > MAX_CHARS || open(p) || asks(p, i))) return []
+  const asks = (p: string, i: number): boolean =>
+    /^(?:is|are|was|were|does|did|can|could|will|would|should|shall|has|any|how|what|why|when|where|which|who|i|e\.g)\b/i.test(p) || (i > 0 && /^(?:do|have)\b/i.test(p))
+  if (parts.some((p, i) => !p || open(p) || asks(p, i))) return []
   return parts.map(p => p[0]!.toUpperCase() + p.slice(1))
 }
 
-/** The last sentence of the answer's last line, above a Links: footer. */
-function closingSentence(lines: string[]): string {
-  const kept = lines.map(l => l.trim()).filter(Boolean)
-  const links = kept.findLastIndex(l => /^links:$/i.test(l))
-  const last = (links > 0 ? kept[links - 1] : kept.at(-1)) ?? ''
-  return sentences(plain(last)).at(-1) ?? ''
+/** The quotes a sentence tells the reader to say back. */
+function quotedReplies(sentence: string): string[] {
+  return [...sentence.matchAll(SAY)].flatMap(m => {
+    const before = sentence.slice(0, m.index)
+    if (SPEAKER.test(before) || (m[1]!.startsWith(',') && !WHEN.test(sentence))) return []
+    // Later in the clause: say "all" to update them, or "remove stale" to clean up.
+    return [...m[2]!.matchAll(QUOTE), ...m[3]!.matchAll(/\bor\s+["“]([^"”]{1,60})["”]/gi)].map(q => q[1]!)
+  })
 }
 
-/** A list sentence's opening words, up to its first clause break, when they fit a button: "Run the full local gate (…)" -> "Run the full local gate". */
-function opening(text: string): string | undefined {
-  const words = text.split(/[,(:;—]|\s[-–]\s|\.(?:\s|$)/)[0]!.trim().split(/\s+/)
-  return words.length <= 6 && words[0] ? words.join(' ') : undefined
+/** What to report back on a Next: step. A button is the user's reply, never Claude's line read back. */
+function nextReply(step: string): string[] {
+  if (/[?:]$/.test(step) || NEXT_IDLE.test(sentences(step)[0] ?? '')) return []
+  // "Or say so and I'll do it" is Claude's offer; "Do X and I'll do Y" starts with your step.
+  if (/\bsay so and I(?:['’]ll| will| can)\b/i.test(step)) return ['Go ahead']
+  if (NEXT_NEEDS_YOU.test(step)) return []
+  if (/(?<!\band )\bI(?:['’]ll| will| can)\b/.test(sentences(step)[0]!)) return ['Go ahead']
+  return NEXT_CHECK.test(step) ? ['It worked', 'It didn’t work'] : ['Done']
+}
+
+/** One reply per list item: a short item as it stands, a decision by its #ref or subject, any other by its number. */
+function itemReplies(items: string[], isDecision: boolean, unmask: (s: string) => string): string[] {
+  const texts = items.map(plain)
+  const refs = texts.map(t => /(?<![\w.-])[\w.-]*#\d+/.exec(unmask(t))?.[0])
+  return texts.map((text, i) => {
+    const ref = refs.filter(r => r === refs[i]).length === 1 ? refs[i] : undefined
+    const subject = /^((?:[^\s,()]+\s+){0,7}?[^\s,()]+)\s+(?:needs|is (?:still )?(?:waiting|open|up to)|awaits)\b/i.exec(text)?.[1]
+    if (subject || (isDecision && ref)) return `Start with ${ref ?? subject}`
+    const whole = text.replace(/\.$/, '')
+    if (wordCount(whole) <= 6 && !/[?!]$/.test(whole)) return whole
+    if (ref) return `Start with ${ref}`
+    // The number names the whole item, whatever the button cuts.
+    return `Option ${i + 1}: ${text.split(/[,(:;—]|\s[-–]\s|[.?!](?:\s|$)/)[0]!.trim().split(' ').slice(0, 6).join(' ')}…`
+  })
 }
 
 /** Every choice the answer offers, in reading order, de-duplicated. */
 export function findChoices(answer: string): string[] {
-  const lines = answer.replace(/(```|~~~)[\s\S]*?(?:\1|$)/g, '').split('\n')
-  const closing = closingSentence(lines)
-  const either = eitherOr(closing)
-  const out: string[] = []
-  const add = (s: string): void => {
-    const t = plain(s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, ' '))
-    // The text comes from a reply that may quote a file or a web page. A click sends it as the person's prompt, so it must open as
-    // plain words, a file name, an amount or a #ref: never with a prefix the prompt reads as a command (/, !, @, &, "# ").
-    if (/^(?:[\p{L}\p{N}_.$]|#\d)/u.test(t) && t.length <= MAX_CHARS && !out.some(o => o.toLowerCase() === t.toLowerCase())) out.push(t)
-  }
+  const code: string[] = []
+  const unmask = (s: string): string => s.replace(/[\ue000-\uf8ff]/g, c => code[c.charCodeAt(0) - 0xe000] ?? '')
+  const lines = spoken(answer, code)
+  // Sets of choices that say what they are, and replies that do not (Yes, Done).
+  const named: string[][] = []
+  const bare: string[][] = []
+  const lists: { indent: number; intro: string; items: string[]; at: number; after?: string }[] = []
+  let list: (typeof lists)[number] | undefined
+  let last = ''
+  let closing = ''
+  let next: string[] | undefined
+  // Offers on lines above the closing one. With two open, "Yes" could answer either.
+  let offers = 0
+  let blank = false
 
-  let intro = ''
-  let listIsChoice = false
-  let itemNo = 0
   lines.forEach((raw, i) => {
-    const line = raw.trim()
-    if (!line) return
-    const item = LIST_ITEM.exec(raw)
-    if (item) {
-      if (!intro) {
-        // A list decides once, from the lines around it.
-        const before = lines.slice(0, i).findLast(l => l.trim()) ?? ''
-        const after = plain(lines.slice(i).find(l => l.trim() && !/^\s/.test(l) && !LIST_ITEM.test(l)) ?? '')
-        listIsChoice = LIST_CUE.test(before) || LIST_QUESTION.test(plain(before)) || LIST_ASKED_AFTER.test(after)
-        intro = before || '(start)'
-        itemNo = 0
-      }
-      itemNo++
-      if (listIsChoice) {
-        // A short option is a reply as it stands; a sentence is a decision, so the reply picks it by its #ref.
-        const text = plain(item[1]!)
-        const ref = /[\w.-]*#\d+/.exec(text)?.[0]
-        const subject = /^((?:[^\s,()]+\s+){0,7}?[^\s,()]+)\s+(?:needs|is (?:still )?(?:waiting|open|up to)|awaits)\b/i.exec(text)?.[1]
-        if (text.split(' ').length <= 6 && !/[.?!]$/.test(text)) add(text)
-        else add(`Start with ${ref ?? subject ?? opening(text) ?? `item ${itemNo}`}`)
-      }
+    if (!raw.trim() || raw === SHOWN) {
+      blank = true
+      if (raw === SHOWN && !list) last = ''
       return
     }
-    intro = ''
-
-    const said = [...line.matchAll(SAY)].flatMap(m => [...m[1]!.matchAll(QUOTED)].map(q => q[1]!))
-    if (said.length) said.push(...[...line.matchAll(OR_SAY)].map(m => m[1]!))
-    said.forEach(add)
-
-    const next = /^[^\w|#]*next\W*:\W*\s*(.+)$/i.exec(line)
-    // A button is the user's reply, never Claude's line read back: approve Claude's step, or report how the user's went.
-    if (next && !said.length && !/:\s*$/.test(line)) {
-      const step = next[1]!
-      const reply = NEXT_NEEDS_YOU.test(step)
-        ? []
-        : /\bI(?:['’]ll| will| can)\b/.test(step)
-          ? ['Go ahead']
-          : NEXT_CHECK.test(step)
-            ? ['It worked', 'It didn’t work']
-            : ['Done']
-      reply.forEach(add)
+    const item = LIST_ITEM.exec(raw)
+    if (item) {
+      if (!list) lists.push((list = { indent: item[1]!.length, intro: last, items: [], at: named.push([]) - 1 }))
+      // A deeper item is a note on the option above it.
+      if (item[1]!.length <= list.indent + 1) list.items.push(item[2]!)
+      blank = false
+      return
     }
+    // So is an indented line, or one the list goes on under.
+    if (list && (/^ {2}/.test(raw) || (!blank && LIST_ITEM.test(lines.slice(i + 1).find(l => l.trim()) ?? '')))) return
+    blank = false
+    const heading = /^ {0,3}#{1,6}\s/.test(raw)
+    const line = plain(raw.replace(/^ {0,3}#{1,6}\s+/, ''))
+    if (list) list.after = line
+    list = undefined
+    last = line
+    if (heading) return
 
-    sentences(plain(line)).forEach((s, n, all) => {
-      const pick = PICK.exec(s)
-      const opts = pick ? splitOptions(pick[1]!) : []
-      // Past a lead-in: "Question for you: should I …?"
-      const q = s.replace(/^[^:]*:\s+/, '')
-      // "Should we cache this? No, …" is answered already.
-      const yesNo = (YES_NO.test(q) || (s === closing && CLOSING_YES_NO.test(q))) && !/^(?:yes|no)\b/i.test(all[n + 1] ?? '')
-      if (opts.length) opts.forEach(add)
-      // "Should I X, or Y?" offers X and Y, not Yes and No.
-      else if (s.endsWith('?') && yesNo && !(either.length && s === closing)) {
-        add('Yes')
-        add('No')
-      }
+    const step = NEXT.exec(line)?.[1]
+    if (!step || step.endsWith('?')) {
+      if (closing.endsWith('?') && OFFER.test(withoutLeadIn(sentences(closing).at(-1)!))) offers++
+      closing = step ?? line
+    }
+    const picks: string[] = []
+    const said = sentences(line).flatMap(s => {
+      const body = s.replace(/^\W*next\b(?:[^:"“]*:\W*(?=\w)|\W+)/i, '')
+      const pick = PICK.exec(body)
+      if (pick) picks.push(...splitOptions(pick[1]!))
+      return quotedReplies(body)
     })
+    named.push(picks, said)
+    // An earlier Next: is a step already taken.
+    if (step) next = said.length || picks.length ? [] : nextReply(step)
   })
-  either.forEach(add)
-  return out.slice(0, MAX)
+
+  // Only the question the answer closes on: mid-answer Claude answers it, or it is prose.
+  const said = sentences(closing)
+  const at = said.findLastIndex(s => s.endsWith('?'))
+  const question = said[at] ?? ''
+  // An offer may go on about itself: "Should I build it now? It takes ten minutes."
+  const isLast = said.slice(at + 1).every(s => OFFER.test(withoutLeadIn(question)) && /^(?:it|that|this|these|they)\b/i.test(s))
+  const either = isLast ? eitherOr(question) : []
+  const yesNo = either.length || !isLast ? [] : said.map(withoutLeadIn).filter(q => q.endsWith('?') && YES_NO.test(q))
+  const isYesNo = !offers && yesNo.length === 1 && !/\sor\s/i.test(yesNo[0]!.replace(PLAIN_OR, ''))
+  if (yesNo.length) bare.push(isYesNo ? ['Yes', 'No'] : [])
+  if (next?.length) bare.push(next)
+
+  for (const l of lists) {
+    const intro = sentences(l.intro).at(-1) ?? ''
+    const isAsked = LIST_ASK.test(intro) || (lists.length === 1 && LIST_ASK.test(sentences(l.after ?? '').at(-1) ?? ''))
+    // What is still open is a status under an answer that closes on an offer of its own.
+    const isOpen = !isAsked && !isYesNo && LIST_OPEN.test(intro)
+    if (!SPEAKER.test(l.intro) && ((isAsked && l.items.length > 1) || isOpen)) named[l.at] = itemReplies(l.items, isOpen, unmask)
+  }
+
+  named.push(either)
+
+  const out: string[] = []
+  for (const set of named) {
+    const texts = set.map(s => unmask(s).trim()).filter((t, i, all) => all.findIndex(o => o.toLowerCase() === t.toLowerCase()) === i)
+    const fresh = texts.filter(t => !out.some(o => o.toLowerCase() === t.toLowerCase()))
+    // The text may come from a file or a page Claude quoted, and a click sends it as the person's prompt. So it opens as plain words, a
+    // file name, an amount or a #ref: never with a prefix the prompt reads as a command (/, !, @, &, "# "). One option that cannot
+    // be a button takes its set with it: what is left would hide a choice.
+    if (texts.every(t => /^(?:[\p{L}\p{N}_.]|\$\d|#\d)/u.test(t) && t.length <= MAX_CHARS) && out.length + fresh.length <= MAX) out.push(...fresh)
+  }
+  // "Yes" and "Done" do not say what they answer, so they appear only when the answer asks one thing.
+  return out.length || bare.length !== 1 ? out : bare[0]!
 }
 
 // The band's labels use the same Fraktur letters as the GH and Compact buttons.
@@ -201,7 +314,7 @@ function fraktur(text: string): string {
  * Writes one audit entry to <config dir>/logs/next-action-hero/<UTC day>/<time>-<turn>-<kind>.json.
  * A file per entry: $.fs.write replaces a whole file, so one shared file would lose entries
  * between concurrent sessions, and a day of replies could pass the 4 MiB write cap.
- * A failed write is reported in the transcript and never blocks the turn or the click.
+ * Not awaited: a slow write holds up neither the turn nor the click, and a failed one is reported in the transcript.
  */
 async function audit($: EngineInterface, kind: 'turn' | 'click', turnId: string, entry: Record<string, unknown>): Promise<void> {
   try {
@@ -217,10 +330,15 @@ async function audit($: EngineInterface, kind: 'turn' | 'click', turnId: string,
 }
 
 async function choose($: EngineInterface, text: string, log: boolean): Promise<void> {
-  const shown = await read($, choices)
   const turnId = await read($, shownFor)
-  await update($, choices, () => [])
-  if (log) await audit($, 'click', turnId, { picked: text, choices: shown })
+  // The press that empties the list is the one that sends; a second press before the redraw finds nothing to claim.
+  let shown: Choices = []
+  await update($, choices, list => {
+    shown = list
+    return list.includes(text) ? [] : list
+  })
+  if (!shown.includes(text)) return
+  if (log) void audit($, 'click', turnId, { picked: text, choices: shown })
   await $.prompt.submit({ text, asUser: true })
 }
 
@@ -229,8 +347,9 @@ export const register: Register = (on, options) => {
 
   // Desktop's next-step box (the app's wrap_up tool) draws its own buttons when it has actions; the band yields to it.
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
-    if (e.agentId === undefined && e.actions?.length) await update($, boxed, () => true)
-    return next(e)
+    const result = await next(e)
+    if (e.agentId === undefined && e.actions?.length && result.deny === undefined && !result.isError) await update($, boxed, () => true)
+    return result
   })
 
   on('turn.complete', async ($, e, next) => {
@@ -239,7 +358,7 @@ export const register: Register = (on, options) => {
       await update($, boxed, () => false)
       await update($, choices, () => list)
       await update($, shownFor, () => e.turnId)
-      if (log && e.reason === 'answer') await audit($, 'turn', e.turnId, { answer: e.answer, choices: list })
+      if (log && e.reason === 'answer') void audit($, 'turn', e.turnId, { answer: e.answer, choices: list })
     }
     return next(e)
   })
