@@ -143,7 +143,7 @@ Install, at the Claude Code prompt:
 /plugin install next-action-hero --marketplace z0rd0n88/claude-mod-ity
 ```
 
-Then start a new session. Seen working live on Claude Code 2.1.332; its tests pass on 2.1.352. Mods use an early-access plugin API that can change between releases.
+Then start a new session. Seen working live on Claude Code 2.1.355 in the terminal and 2.1.332 in Desktop. Mods use an early-access plugin API that can change between releases.
 
 To update: `claude plugin marketplace update claude-mod-ity`, then `claude plugin update next-action-hero@claude-mod-ity`, then restart your sessions.
 
