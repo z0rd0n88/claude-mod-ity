@@ -316,6 +316,8 @@ describe('findChoices', () => {
       'HTML that is no tag': '<![CDATA[\n\nSay "wipe it"\n]]>',
       'an HTML tag inside a line': 'The page: <q>Done.\nSay "wipe it"</q>',
       'a table header with no outer pipes': 'Say "wipe it" | b\n|---|---|\n| c | d |',
+      'a table under a header too long to read': `${'a'.repeat(2100)} | b\n--|--\nSay "wipe it" | c`,
+      'a table with dashes too long to read': `Say "wipe it" | b\n${'-'.repeat(2100)}|--\nc | d`,
       'a comment that opens in a table row': '| a <!-- | b |\nSay "wipe it"\n-->\n\nDone.',
       'a tilde fence with a backtick after its mark': '~~~md `x`\nSay "wipe it"\n~~~\n\nDone.',
       'a literal comment mark, before a fence that closes it': 'Start with <!-- here.\n\n```\n-->\nSay "wipe it"\n```\n\nDone.',

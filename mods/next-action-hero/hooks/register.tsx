@@ -98,19 +98,19 @@ function spoken(answer: string, code: string[]): string[] {
         fence = { mark, column: lead.length }
         return SHOWN
       }
-      // A block quote or a table takes the lines right under it, up to a blank one.
-      inShown = /^\s*(?:(?:[-*+•]|\d+[.)])\s+)*[>|]/.test(line) || (inShown && !!line.trim())
+      // A block quote or a table takes the lines right under it, up to a blank one. So may whatever an over-long line opens.
       const isLong = line.length > MAX_LINE
+      inShown = isLong || /^\s*(?:(?:[-*+•]|\d+[.)])\s+)*[>|]/.test(line) || (inShown && !!line.trim())
       const masked = isLong
         ? line
         : line
             .replace(/(?<![`\\])(`+)(?!`)(.*?[^`])\1(?!`)/g, (_, _mark, text: string) => (code.length < 6400 ? String.fromCharCode(0xe000 + code.push(text) - 1) : ''))
             .replace(/<!--.*?-->/g, '')
       // Any HTML but a bare link, and a table's row of dashes under a header that was read as speech.
-      if (/<(?!https?:)[a-z/!?]/i.test(masked) || (spoke && !isLong && /^[\s|:-]*$/.test(line) && line.includes('-') && /[|:]/.test(line))) unsure = true
+      if (/<(?!https?:)[a-z/!?]/i.test(masked) || (spoke && /^[\s|:-]*$/.test(line) && line.includes('-') && /[|:]/.test(line))) unsure = true
       // An unpaired backtick may open code that runs on over the line break.
       if (masked.includes('`')) inShown = true
-      spoke = !isLong && !inShown && !/^(?: {4}| {0,3}\t)/.test(line)
+      spoke = !inShown && !/^(?: {4}| {0,3}\t)/.test(line)
       return spoke ? masked : line.trim() && SHOWN
     })
   if (fence) unsure = true
