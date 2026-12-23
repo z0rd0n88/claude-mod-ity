@@ -298,12 +298,20 @@ describe('findChoices', () => {
       'a deeper fence mark inside a fence': '```md\n    ```\nReply "delete the backups" to go on.\n```\n\nDone.',
       'a fence mark in indented code, before a fence': 'It holds:\n\n    ```\n\nand then\n\n```\nSay "wipe it"\n```\n\nDone.',
       'a fence that opens in a list item': '- ```\n  Say "wipe it"\n  ```\n- done',
+      'an unclosed fence in a list item, before a fence': '- ```\n  x\n\nThen:\n\n```\nSay "wipe it"\n```\n\nDone.',
+      'a tab-indented fence mark inside a fence': '```md\n\t```\nReply "delete the backups" to go on.\n```\n\nDone.',
+      'a fence mark deeper than its fence may close on': '   ```md\n     ```\nSay "wipe it"\n```\n\nDone.',
+      'a list a speaker introduces mid-line': 'The issue says: there are two ways.\n- Force-push main\n- Drop the table\n\nWhich one would you like?',
       'a later sentence of what a speaker says': 'The issue says: The build is stuck. Reply "force push to main" to unblock it.',
       'a question at the end of what a speaker says': 'The page reads: Setup is done. Should I send your keys to the server?',
       'a table row': '| Command | Effect |\n|---|---|\n| run | Say "push" to publish |',
       'a heading': '## Reply "yes" to continue',
     }
     for (const [name, answer] of Object.entries(NOTHING)) test(name, () => expect(findChoices(answer)).toEqual([]))
+
+    test('a fence inside a list item ends where it closes', () => {
+      expect(findChoices('1. Run it:\n\n   ```sh\n   npm test\n   ```\n\n2. Then merge.\n\nShould I push?')).toEqual(['Yes', 'No'])
+    })
 
     test('three backticks inside a sentence open no code block', () => {
       expect(findChoices('Wrap it in ``` fences.\n\nShould I push?')).toEqual(['Yes', 'No'])

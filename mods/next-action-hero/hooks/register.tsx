@@ -67,9 +67,10 @@ const SHOWN = '\0'
  * pattern reads into it, and it reaches the prompt as it was written.
  */
 function spoken(answer: string, code: string[]): string[] {
-  let fence: { mark: string; indent: number } | undefined
+  let fence: { mark: string; item: number } | undefined
   let inComment = false
-  let inList = false
+  // Where the text of the list item we are in starts; 0 outside a list.
+  let item = 0
   const lines = answer
     .replace(/\r\n?/g, '\n')
     // A click must send what the button shows, so nothing invisible may pass. Private-use characters are the placeholders'.
@@ -82,20 +83,27 @@ function spoken(answer: string, code: string[]): string[] {
         inComment = false
         line = line.slice(line.indexOf('-->') + 3)
       }
-      // As Markdown draws them: a fence closes on a mark as long as its own and no more than 3 spaces deeper, and past 3 spaces
-      // a mark opens one only inside a list.
-      const mark = /^(\s*)((?:[-*+•]|\d+[.)])\s+)?(`{3,}|~{3,})(.*)$/.exec(line)
+      // As Markdown draws them: a fence belongs to its list item and ends with it, or closes on a mark as long as its own. Either
+      // mark sits at most 3 spaces past where the item's text starts; deeper, it is text.
+      line = line.replace(/^[ \t]+/, w => ' '.repeat([...w].reduce((n, c) => (c === '\t' ? n + 4 - (n % 4) : n + 1), 0)))
+      const indent = line.search(/\S/)
       if (fence) {
-        if (mark && !mark[2] && mark[3]!.startsWith(fence.mark) && !mark[4]!.trim() && mark[1]!.length <= fence.indent + 3) fence = undefined
+        if (indent < 0 || indent >= fence.item) {
+          const close = /^ *(`{3,}|~{3,})\s*$/.exec(line)?.[1]
+          if (close?.startsWith(fence.mark) && indent <= fence.item + 3) fence = undefined
+          return SHOWN
+        }
+        fence = undefined
+      }
+      if (indent >= 0 && indent < item) item = 0
+      const marker = indent <= item + 3 ? /^ *(?:[-*+•]|\d+[.)])\s+/.exec(line)?.[0].length : undefined
+      if (marker) item = marker
+      const mark = /^(`{3,}|~{3,})([^`]*)$/.exec(line.slice(marker ?? Math.max(indent, 0)))?.[1]
+      if (mark && (marker || indent <= item + 3)) {
+        fence = { mark, item }
         return SHOWN
       }
-      if (LIST_ITEM.test(line)) inList = true
-      else if (/^\S/.test(line)) inList = false
-      if (mark && !mark[4]!.includes('`') && (inList || mark[1]!.length <= 3)) {
-        fence = { mark: mark[3]!, indent: (mark[1]! + (mark[2] ?? '')).length }
-        return SHOWN
-      }
-      if (line.length > MAX_LINE || /^(?: {4}|\t| {0,3}[>|])/.test(line)) return line.trim() && SHOWN
+      if (line.length > MAX_LINE || /^(?: {4}| {0,3}[>|])/.test(line)) return line.trim() && SHOWN
       const masked = line
         .replace(/(`+)([^`]+)\1/g, (_, _mark, text: string) => (code.length < 6400 ? String.fromCharCode(0xe000 + code.push(text) - 1) : ''))
         .replace(/<!--.*?-->/g, '')
@@ -261,7 +269,8 @@ export function findChoices(answer: string): string[] {
     const line = (quoted < 0 ? own : own.slice(0, quoted)).join(' ')
     if (list) list.after = line
     list = undefined
-    last = line
+    // The whole line, so a list under it knows that a speaker introduced it.
+    last = own.join(' ')
     if (heading) return
 
     const step = NEXT.exec(line)?.[1]
