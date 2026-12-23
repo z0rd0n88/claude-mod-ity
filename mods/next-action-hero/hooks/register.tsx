@@ -102,7 +102,7 @@ export function findChoices(answer: string): string[] {
   return out.slice(0, MAX)
 }
 
-// Copied from fraktur-footer so the band's labels match the footer's; mods are separate plugins. Keep the two identical.
+// The band's labels use the same Fraktur letters as the GH and Compact buttons.
 // Fraktur capitals C H I R Z sit in the letterlike block, not in the gaps of U+1D504..
 const CAPITAL_GAPS: Record<string, string> = { C: 'ℭ', H: 'ℌ', I: 'ℑ', R: 'ℜ', Z: 'ℨ' }
 
