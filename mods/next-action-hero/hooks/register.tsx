@@ -67,13 +67,13 @@ const SHOWN = '\0'
  * pattern reads into it, and it reaches the prompt as it was written.
  *
  * Where a block ends decides who is speaking. So a code block counts only when it plainly opens and closes: both marks at one
- * column, nothing left of it, no second opening inside. Otherwise, or with an HTML block or a comment over several lines, there are no lines at
- * all.
+ * column, nothing left of it, no second opening inside. Otherwise, or with HTML in the answer, there are no lines at all.
  */
 function spoken(answer: string, code: string[]): string[] {
   let fence: { mark: string; column: number } | undefined
   let unsure = false
   let inShown = false
+  let spoke = false
   const lines = answer
     .replace(/\r\n?/g, '\n')
     // A click must send what the button shows, so nothing invisible may pass. Private-use characters are the placeholders'.
@@ -84,6 +84,7 @@ function spoken(answer: string, code: string[]): string[] {
       const lead = /^\s*(?:(?:[-*+•]|\d+[.)])\s+)?/.exec(line)![0]
       const [mark, info] = /^(`{3,}(?=[^`]*$)|~{3,})(.*)$/.exec(line.slice(lead.length))?.slice(1) ?? []
       if (mark && lead.includes('\t')) unsure = true
+      if (fence || mark) spoke = false
       if (fence) {
         const indent = line.search(/\S/)
         if (indent >= 0 && indent < fence.column) unsure = true
@@ -99,18 +100,18 @@ function spoken(answer: string, code: string[]): string[] {
       }
       // A block quote or a table takes the lines right under it, up to a blank one.
       inShown = /^\s*(?:(?:[-*+•]|\d+[.)])\s+)*[>|]/.test(line) || (inShown && !!line.trim())
-      // The row of dashes under a table header with no outer pipes: the header is already read.
-      if (/^\s*:?-+:?\s*(?:\|\s*:?-*:?\s*)*$/.test(line) && /[|:]/.test(line)) unsure = true
       const isLong = line.length > MAX_LINE
       const masked = isLong
         ? line
         : line
             .replace(/(?<![`\\])(`+)(?!`)(.*?[^`])\1(?!`)/g, (_, _mark, text: string) => (code.length < 6400 ? String.fromCharCode(0xe000 + code.push(text) - 1) : ''))
             .replace(/<!--.*?-->/g, '')
-      if (masked.includes('<!--') || /^<[/!?]?[a-z][\w-]*(?:[\s/>]|$)/i.test(line.slice(lead.length))) unsure = true
+      // Any HTML but a bare link, and a table's row of dashes under a header that was read as speech.
+      if (/<(?!https?:)[a-z/!?]/i.test(masked) || (spoke && !isLong && /^[\s|:-]*$/.test(line) && line.includes('-') && /[|:]/.test(line))) unsure = true
       // An unpaired backtick may open code that runs on over the line break.
       if (masked.includes('`')) inShown = true
-      return isLong || inShown || /^(?: {4}| {0,3}\t)/.test(line) ? line.trim() && SHOWN : masked
+      spoke = !isLong && !inShown && !/^(?: {4}| {0,3}\t)/.test(line)
+      return spoke ? masked : line.trim() && SHOWN
     })
   if (fence) unsure = true
   if (unsure) return []

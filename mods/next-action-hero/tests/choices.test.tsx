@@ -313,6 +313,9 @@ describe('findChoices', () => {
       'code after an escaped backtick': 'It holds \\`a` b. Say "wipe it" `c.',
       'code between backtick runs of one length': 'It holds ``a` b.\nSay "wipe it" `c``.',
       'an HTML block': '<pre>\n\nSay "wipe it"\n</pre>',
+      'HTML that is no tag': '<![CDATA[\n\nSay "wipe it"\n]]>',
+      'an HTML tag inside a line': 'The page: <q>Done.\nSay "wipe it"</q>',
+      'a table header with no outer pipes': 'Say "wipe it" | b\n|---|---|\n| c | d |',
       'a comment that opens in a table row': '| a <!-- | b |\nSay "wipe it"\n-->\n\nDone.',
       'a tilde fence with a backtick after its mark': '~~~md `x`\nSay "wipe it"\n~~~\n\nDone.',
       'a literal comment mark, before a fence that closes it': 'Start with <!-- here.\n\n```\n-->\nSay "wipe it"\n```\n\nDone.',
@@ -497,11 +500,18 @@ describe('findChoices', () => {
     expect(findChoices('Options:\r\n- merge\r\n- rebase\r\n')).toEqual(['merge', 'rebase'])
   })
 
-  test('a very long line is skipped, so parsing stays fast', () => {
-    const start = performance.now()
-    expect(findChoices(`${'[a]('.repeat(50_000)}\n\nShould I push it?`)).toEqual(['Yes', 'No'])
-    expect(performance.now() - start < 500).toBe(true)
+  test('a table, a bare link and a comparison elsewhere in the reply hide nothing', () => {
+    expect(findChoices('| a | b |\n|---|---|\n| c | d |\n\nSee <https://x.y>, where 2 < 3.\n\nShould I push it?')).toEqual(['Yes', 'No'])
   })
+
+  for (const unit of ['[a](', '`a``b', '- ', '|  ', ' ', '**a', '*a ', 'say ', 'or "a', 'I ', 'a#1', '<a ', '_a', ': ', '-| :']) {
+    test(`parsing stays fast on ${JSON.stringify(unit)} repeated`, () => {
+      const start = performance.now()
+      findChoices(`-${unit.repeat(50_000)}x\n\nShould I push it?`)
+      findChoices(`${`-${unit.repeat(1900 / unit.length)}x\n`.repeat(20)}\nShould I push it?`)
+      expect(performance.now() - start < 1000).toBe(true)
+    })
+  }
 })
 
 describe('the band', () => {

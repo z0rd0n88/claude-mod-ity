@@ -129,6 +129,7 @@ It guesses from wording, so a button can be wrong or missing. **Read a button be
 It leaves out what it can recognize as not an offer:
 
 - Code blocks, inline code, block quotes, tables, headings, and what follows "The page says:".
+- A whole reply that holds raw HTML, or a code block with no clear end.
 - A question Claude goes on to answer, and an "A or B" question that does not split into two clear replies.
 - A Next: step that needs your own words ("paste the output", "give me the key") or that you should not take yet ("wait for CI", "don't merge").
 - A whole set of options when one of them starts like a command (`/`, `!`, `@`, `&`), is over 160 characters, or does not fit in the 8 buttons.
