@@ -65,12 +65,13 @@ const SHOWN = '\0'
  * The lines in which Claude speaks to the reader. Code blocks, block quotes, tables and over-long lines become SHOWN, as does the
  * paragraph under a line like "The page says:". Inline code becomes one placeholder character, its text pushed to `code`: no
  * pattern reads into it, and it reaches the prompt as it was written.
+ *
+ * Where a block ends decides who is speaking. So a code block counts only when it plainly opens and closes: both marks at one
+ * column, nothing left of it, no second opening inside. Otherwise, or with a comment over several lines, there are no lines at all.
  */
 function spoken(answer: string, code: string[]): string[] {
-  let fence: { mark: string; item: number } | undefined
-  let inComment = false
-  // Where the text of the list item we are in starts; 0 outside a list.
-  let item = 0
+  let fence: { mark: string; column: number } | undefined
+  let unsure = false
   const lines = answer
     .replace(/\r\n?/g, '\n')
     // A click must send what the button shows, so nothing invisible may pass. Private-use characters are the placeholders'.
@@ -78,38 +79,28 @@ function spoken(answer: string, code: string[]): string[] {
     .replace(/[^\P{Cc}\n\t]/gu, ' ')
     .split('\n')
     .map(line => {
-      if (inComment) {
-        if (!line.includes('-->')) return ''
-        inComment = false
-        line = line.slice(line.indexOf('-->') + 3)
-      }
-      // As Markdown draws them: a fence belongs to its list item and ends with it, or closes on a mark as long as its own. Either
-      // mark sits at most 3 spaces past where the item's text starts; deeper, it is text.
-      line = line.replace(/^[ \t]+/, w => ' '.repeat([...w].reduce((n, c) => (c === '\t' ? n + 4 - (n % 4) : n + 1), 0)))
-      const indent = line.search(/\S/)
+      const lead = /^\s*(?:(?:[-*+•]|\d+[.)])\s+)?/.exec(line)![0]
+      const [mark, info] = /^(`{3,}(?=[^`]*$)|~{3,})(.*)$/.exec(line.slice(lead.length))?.slice(1) ?? []
       if (fence) {
-        if (indent < 0 || indent >= fence.item) {
-          const close = /^ *(`{3,}|~{3,})\s*$/.exec(line)?.[1]
-          if (close?.startsWith(fence.mark) && indent <= fence.item + 3) fence = undefined
-          return SHOWN
+        if (line.trim() && lead.length < fence.column) unsure = true
+        if (mark?.startsWith(fence.mark)) {
+          if (info!.trim() || lead.length !== fence.column) unsure = true
+          fence = undefined
         }
-        fence = undefined
-      }
-      if (indent >= 0 && indent < item) item = 0
-      const marker = indent <= item + 3 ? /^ *(?:[-*+•]|\d+[.)])\s+/.exec(line)?.[0].length : undefined
-      if (marker) item = marker
-      const mark = /^(`{3,}|~{3,})([^`]*)$/.exec(line.slice(marker ?? Math.max(indent, 0)))?.[1]
-      if (mark && (marker || indent <= item + 3)) {
-        fence = { mark, item }
         return SHOWN
       }
-      if (line.length > MAX_LINE || /^(?: {4}| {0,3}[>|])/.test(line)) return line.trim() && SHOWN
+      if (mark) {
+        fence = { mark, column: lead.length }
+        return SHOWN
+      }
+      if (line.length > MAX_LINE || /^(?: {4}| {0,3}[>|]|\t)/.test(line)) return line.trim() && SHOWN
       const masked = line
         .replace(/(`+)([^`]+)\1/g, (_, _mark, text: string) => (code.length < 6400 ? String.fromCharCode(0xe000 + code.push(text) - 1) : ''))
         .replace(/<!--.*?-->/g, '')
-      inComment = masked.includes('<!--')
-      return inComment ? masked.slice(0, masked.indexOf('<!--')) : masked
+      if (masked.includes('<!--')) unsure = true
+      return masked
     })
+  if (unsure) return []
   const links = lines.findLastIndex(l => /^\W*links:\W*$/i.test(l))
   let quoting: 'no' | 'next' | 'on' = 'no'
   let blank = true
@@ -180,7 +171,8 @@ function eitherOr(question: string): string[] {
       const words = parts.map(wordCount)
       if (parts.length !== 2 || !(words.every(n => n === 1) || (words[0]! > 1 && /^(?:wait|leave|keep|stop|skip|hold|do nothing)\b/i.test(parts[1]!)))) return []
     }
-    if (parts.some(p => wordCount(p) > 6)) return []
+    // A bare number says nothing without the words before the first one: "lines 10, 20 or 30".
+    if (parts.some((p, i) => wordCount(p) > 6 || (i > 0 && /^\d/.test(p)))) return []
   }
   parts = parts.map(p => p.trim().replace(/^(?:would you rather|do you want (?:me )?to|should i|shall i)\s+/i, ''))
   // Not an option: a part with an unmatched bracket, cut from "(Yes, or Not now)"; a part that is its own question ("is a restart

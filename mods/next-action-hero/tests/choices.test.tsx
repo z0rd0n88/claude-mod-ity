@@ -299,6 +299,10 @@ describe('findChoices', () => {
       'a fence mark in indented code, before a fence': 'It holds:\n\n    ```\n\nand then\n\n```\nSay "wipe it"\n```\n\nDone.',
       'a fence that opens in a list item': '- ```\n  Say "wipe it"\n  ```\n- done',
       'an unclosed fence in a list item, before a fence': '- ```\n  x\n\nThen:\n\n```\nSay "wipe it"\n```\n\nDone.',
+      'an unclosed fence after a nested item': '1. one\n   - two\n\n   ```\n   x\n\nThen:\n\n```\nSay "wipe it"\n```\n\nDone.',
+      'an unclosed fence under an empty marker': '-\n  ```\n  x\n\n```\nSay "wipe it"\n```\n\nDone.',
+      'a tilde fence with a backtick after its mark': '~~~md `x`\nSay "wipe it"\n~~~\n\nDone.',
+      'a literal comment mark, before a fence that closes it': 'Start with <!-- here.\n\n```\n-->\nSay "wipe it"\n```\n\nDone.',
       'a tab-indented fence mark inside a fence': '```md\n\t```\nReply "delete the backups" to go on.\n```\n\nDone.',
       'a fence mark deeper than its fence may close on': '   ```md\n     ```\nSay "wipe it"\n```\n\nDone.',
       'a list a speaker introduces mid-line': 'The issue says: there are two ways.\n- Force-push main\n- Drop the table\n\nWhich one would you like?',
@@ -369,6 +373,8 @@ describe('findChoices', () => {
       'Ready to merge, or do you have concerns?',
       'Any questions, or shall we continue?',
       'Do you want to use port 3000 or 8080?',
+      'Should I fix lines 10, 20 or 30?',
+      'Should I target Python 3.9, 3.10, or 3.11?',
       'Want me to fix it now, or would you rather I file an issue first?',
     ]) test(q, () => expect(findChoices(q)).toEqual([]))
 
