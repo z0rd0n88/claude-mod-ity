@@ -175,7 +175,8 @@ describe('findChoices', () => {
   test('a yes/no opener with “or” offers the two options, not Yes and No', () => {
     expect(findChoices('Should I resolve the #1296 conflict with main, or leave it?')).toEqual(['Resolve the #1296 conflict with main', 'Leave it'])
     expect(findChoices('Do you want me to merge it, or wait?')).toEqual(['Merge it', 'Wait'])
-    expect(findChoices('Do you want me to take a screenshot, or would you rather try it yourself?')).toEqual(['Take a screenshot', 'Try it yourself'])
+    // The half the user would do is no button: "Try it yourself" would tell Claude to.
+    expect(findChoices('Do you want me to take a screenshot, or would you rather try it yourself?')).toEqual(['Take a screenshot'])
   })
 
   test('an “or” question that does not split cleanly gets nothing: Yes would name neither half', () => {

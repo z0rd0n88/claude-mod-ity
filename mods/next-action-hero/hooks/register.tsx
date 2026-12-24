@@ -44,7 +44,7 @@ const EITHER = new RegExp(String.raw`^(?:if ${IF_WANTED},?\s+)?${I_CAN} either\s
 const WHICH = /^(?:(?:just )?let me know which|which\b|what (?:would|do) you prefer\b|your call\b|thoughts\?$)/i
 // Two actions joined by a bare "or": "add tests or update the docs". Both halves must open with one of these verbs.
 const ACTION =
-  /^(?:add|update|remove|delete|drop|fix|run|write|open|create|refactor|rename|move|keep|revert|merge|push|commit|rebase|squash|test|check|review|document|implement|split|leave|skip|stop|file|start|try|use|switch|change|look|investigate|deploy|build|install|clean|extract|make|rewrite|patch|close|explain|show|generate|migrate|convert|replace|simplify|debug|continue|proceed|wait|hold|go|undo|restore|reset|bump|release|tag|publish|backport|roll|set|walk|put|draft|wire|prepare|scaffold|port|sketch|benchmark|profile)\b/i
+  /^(?:add|update|remove|delete|drop|fix|run|write|open|create|refactor|rename|move|keep|revert|merge|push|commit|rebase|squash|test|check|review|document|implement|split|leave|skip|stop|file|start|try|use|switch|change|look|investigate|deploy|build|install|clean|extract|make|rewrite|patch|close|explain|show|generate|migrate|convert|replace|simplify|debug|continue|proceed|wait|hold|go|undo|restore|reset|bump|release|tag|publish|backport|roll|set|walk|put|draft|wire|prepare|scaffold|port|sketch|benchmark|profile|ship|pin|vendor)\b/i
 // An "or" that joins no options: "or not?", "one or two tests".
 const PLAIN_OR = /\bwhether or not\b|\bor not(?=\?)|(?<![\w,.])(?:\d|one|two|three|four) or (?:\d|two|three|four|five|so|more)(?= \w)/gi
 // Someone else is talking: "The page says: …", "It reads: …", "The log's last line is: …".
@@ -220,10 +220,12 @@ function eitherOr(question: string): string[] {
     // A bare number says nothing without the words before the first one: "lines 10, 20 or 30".
     if (parts.some((p, i) => wordCount(p) > 6 || (i > 0 && /^\d/.test(p)))) return []
   }
-  // "…, or would you prefer to review it first?" The second half keeps only its action.
-  parts = parts.map(p =>
-    p.trim().replace(/^(?:(?:would|do) you (?:rather|prefer|like|want)(?: (?:me )?to)?|you(?:['’]d| would) (?:rather|prefer)(?: to)?|should i|shall i)\s+/i, ''),
-  )
+  // "…, or would you like me to wait for CI?" A later half keeps only Claude's action. One the user would do goes: "…, or would
+  // you prefer to review it first?" As a button it would tell Claude to review it.
+  parts = parts
+    .map(p => p.trim())
+    .filter((p, i) => i === 0 || !/^(?:(?:would|do) you|you(?:['’]d| would))\s+(?:(?:rather|prefer|like|want)\s+to\b|rather\s+(?!(?:me|us|i|we|that)\b))/i.test(p))
+    .map(p => p.replace(/^(?:(?:would|do) you (?:rather|prefer|like|want)(?: (?:me|us) to)?|you(?:['’]d| would) (?:rather|prefer)(?: (?:me|us) to)?|should i|shall i)\s+/i, ''))
   // Not an option: a part with an unmatched bracket, cut from "(Yes, or Not now)"; a part that is its own question ("is a restart
   // enough"). A first part may open "Do" or "Have" as an order: "Do signup next".
   const open = (p: string): boolean => (p.match(/\(/g)?.length ?? 0) !== (p.match(/\)/g)?.length ?? 0)
@@ -250,13 +252,21 @@ function statedOffer(sentence: string): string[] {
 /** "I can either patch the parser or rewrite the lexer." -> [Patch the parser, Rewrite the lexer], or []. */
 function eitherStated(sentence: string): string[] {
   const body = EITHER.exec(withoutLeadIn(sentence).replace(/[.!]+$/, '').trim())?.[1]
-  if (!body || /[?:;]/.test(body) || /\b(?:whether|if|then|which|before|after|once|unless|because|but|so|since|though|although|while)\b/i.test(body)) return []
+  if (!body || /[?:]/.test(body) || /\b(?:whether|if|then|which|before|after|once|unless|because|but|so|since|though|although|while)\b/i.test(body)) return []
+  // What follows a dash or a semicolon, and brackets at the end, are Claude’s comment, not the option: "or wait — your call".
   const parts = body
     .split(/,\s+or\s/i.test(body) ? /,\s+(?:or\s+)?/i : /,\s+|\s+or\s+/i)
-    .map(p => p.trim().replace(/^(?:(?:i|we) (?:can|could)|just)\s+/i, ''))
+    .map(p =>
+      p
+        .replace(/\s*[–—].*$|\s+-(?:\s.*)?$|\s*;.*$|\s*\([^()]*\)$/, '')
+        .trim()
+        .replace(/^(?:(?:i|we) (?:can|could)|just)\s+/i, ''),
+    )
   const asks = /^(?:is|are|was|were|does|did|can|could|will|would|should|has|any|how|what|why|when|where|which|who|i|you)\b/i
   if (parts.length < 2 || parts.length > 4) return []
-  if (parts.some(p => !p || wordCount(p) > 12 || asks.test(p) || (p.match(/\(/g)?.length ?? 0) !== (p.match(/\)/g)?.length ?? 0))) return []
+  // Each option is something to do, as with a bare "or": not "or not", not "or Postgres for this". "Or both" picks them all.
+  const act = (p: string, i: number): boolean => ACTION.test(p) || (i > 0 && /^both$/i.test(p))
+  if (parts.some((p, i) => !p || wordCount(p) > 12 || asks.test(p) || !act(p, i) || (p.match(/\(/g)?.length ?? 0) !== (p.match(/\)/g)?.length ?? 0))) return []
   return parts.map(p => p[0]!.toUpperCase() + p.slice(1))
 }
 
@@ -361,6 +371,9 @@ export function findChoices(answer: string): string[] {
       if (closing.endsWith('?') && OFFER.test(withoutLeadIn(sentences(closing).at(-1)!))) offers++
       closing = step ?? line
       closingIsNext = !!step
+    } else {
+      // The reply ends on this step, so a stated offer or an "either" above it is not what it closes on.
+      closingIsNext = true
     }
     const picks: string[] = []
     const said = sentences(line).flatMap(s => {

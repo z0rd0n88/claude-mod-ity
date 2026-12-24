@@ -79,15 +79,51 @@ describe('a stock Claude’s offers', () => {
     expect(findChoices('I can’t either patch it or rewrite it without the spec.')).toEqual([])
   })
 
-  test('a long “A, or would you prefer B?” names both actions', () => {
-    const answer =
-      'Would you like me to go ahead and refactor the remaining three handlers to use the new helper, or would you prefer to review this change first?'
-    expect(findChoices(answer)).toEqual(['Go ahead and refactor the remaining three handlers to use the new helper', 'Review this change first'])
-    expect(findChoices('Should I update the other call sites now, or would you like to look over the diff first?')).toEqual([
+  test('“I can either A or B” leaves Claude’s comment out of the buttons', () => {
+    expect(findChoices('We could either ship it today or wait — your call.')).toEqual(['Ship it today', 'Wait'])
+    expect(findChoices('I can either patch the parser or rewrite the lexer — the rewrite takes longer.')).toEqual(['Patch the parser', 'Rewrite the lexer'])
+    expect(findChoices('I can either patch the parser or rewrite the lexer - the rewrite takes longer.')).toEqual(['Patch the parser', 'Rewrite the lexer'])
+    expect(findChoices('I can either revert the commit or patch it (the patch is riskier).')).toEqual(['Revert the commit', 'Patch it'])
+    expect(findChoices('I can either revert it or patch it; the patch is riskier.')).toEqual(['Revert it', 'Patch it'])
+    expect(findChoices('I can either patch the parser, rewrite the lexer, or both.')).toEqual(['Patch the parser', 'Rewrite the lexer', 'Both'])
+  })
+
+  describe('“I can either A or B” whose halves are not both actions gets nothing', () => {
+    for (const a of [
+      'I can either merge it or not.',
+      'I can either use Redis or Postgres for this.',
+      'I can either do it now or later.',
+      'I can either revert it or neither.',
+    ]) test(a, () => expect(findChoices(a)).toEqual([]))
+  })
+
+  // As in 0.1.3, the reply ends on its Next: step, and a plain step gets Done.
+  test('a stated offer or an “either” above a Next: step leaves the step its button', () => {
+    expect(findChoices('If you’d like, I can also add tests.\n\nNext: run the migration.')).toEqual(['Done'])
+    expect(findChoices('I can either patch the parser or rewrite the lexer.\n\nNext: run the tests.')).toEqual(['Done'])
+    expect(findChoices('I can either patch the parser or rewrite the lexer.\n\nNext: check that the build is green.')).toEqual(['It worked', 'It didn’t work'])
+  })
+
+  test('a long “A, or would you like me to B?” names both actions', () => {
+    expect(findChoices('Should I update the other call sites now, or would you like me to wait for CI first?')).toEqual([
       'Update the other call sites now',
-      'Look over the diff first',
+      'Wait for CI first',
     ])
     expect(findChoices('Want me to fix it now, or would you prefer I file an issue first?')).toEqual([])
+  })
+
+  // Sent to Claude, "Review this change first" would tell Claude to review it: the opposite of what the user picked.
+  test('the half of an “or” question that the user would do is no button', () => {
+    const answer =
+      'Would you like me to go ahead and refactor the remaining three handlers to use the new helper, or would you prefer to review this change first?'
+    expect(findChoices(answer)).toEqual(['Go ahead and refactor the remaining three handlers to use the new helper'])
+    expect(findChoices('Should I keep going, or would you like to take it from here?')).toEqual(['Keep going'])
+    expect(findChoices('Would you like me to add tests, or would you prefer to handle it yourself?')).toEqual(['Add tests'])
+    expect(findChoices('Should I update the other call sites now, or would you like to look over the diff first?')).toEqual([
+      'Update the other call sites now',
+    ])
+    expect(findChoices('Should I merge it now, or do you want to test it locally first?')).toEqual(['Merge it now'])
+    expect(findChoices('Should I refactor the rest, or would you prefer to review this first?')).toEqual(['Refactor the rest'])
   })
 
   test('two actions joined by a bare “or” become two buttons; two nouns stay one question', () => {

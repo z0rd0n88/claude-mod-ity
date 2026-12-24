@@ -133,6 +133,8 @@ It leaves out what it can recognize as not an offer:
 - Code blocks, inline code, block quotes, tables, headings, and what follows "The page says:".
 - A whole reply that holds raw HTML, or a code block with no clear end.
 - A question Claude goes on to answer, and an "A or B" question that does not split into two clear replies.
+- The half of an "or" question that you would do yourself: "Should I keep going, or would you like to take it from here?" gives only Keep going.
+- In "I can either A or B", Claude's comment after a dash or in brackets, and a half that is not an action ("or not", "or Postgres for this").
 - An offer of nothing in particular: "Let me know if you'd like any other changes", "if you have any questions".
 - A Next: step that needs your own words ("paste the output", "give me the key") or that you should not take yet ("wait for CI", "don't merge").
 - A whole set of options when one of them starts like a command (`/`, `!`, `@`, `&`), is over 160 characters, or does not fit in the 8 buttons.
