@@ -504,7 +504,7 @@ describe('the band with repo steps', () => {
     await band.redraw()
     expect(await band.find({ type: 'Button', key: 'choice-0', text: '⎇ Fix the failing tests' })).toBeDefined()
     // The mod's own reason, not a quoted sentence of Claude's and never "from undefined".
-    expect((await band.find({ type: 'Text', text: /^from / }))?.text).toBe('from a step the repo left open: the last test run this turn failed')
+    expect(await band.find({ type: 'Text', text: 'from a step the repo left open: the last test run this turn failed' })).toBeDefined()
     await band.unmount()
   })
 
