@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { describeWhy, explainChoices, findChoices, whyFocused } from '../hooks/register'
+import type { Rule } from '../types'
 
 const BAND = {
   plugin: 'next-action-hero',
@@ -175,7 +176,8 @@ describe('findChoices', () => {
   test('a yes/no opener with “or” offers the two options, not Yes and No', () => {
     expect(findChoices('Should I resolve the #1296 conflict with main, or leave it?')).toEqual(['Resolve the #1296 conflict with main', 'Leave it'])
     expect(findChoices('Do you want me to merge it, or wait?')).toEqual(['Merge it', 'Wait'])
-    expect(findChoices('Do you want me to take a screenshot, or would you rather try it yourself?')).toEqual(['Take a screenshot', 'Try it yourself'])
+    // The half the user would do is no button: "Try it yourself" would tell Claude to.
+    expect(findChoices('Do you want me to take a screenshot, or would you rather try it yourself?')).toEqual(['Take a screenshot'])
   })
 
   test('an “or” question that does not split cleanly gets nothing: Yes would name neither half', () => {
@@ -565,6 +567,27 @@ describe('explainChoices', () => {
     expect(describeWhy({ rule: 'list', source: 'Patch the parser', ask: 'Which one?' })).toBe('from a list ("Which one?"): "Patch the parser"')
   })
 
+  test('an offer Claude stated, not asked, names itself', () => {
+    const offered = explainChoices('Done. If you’d like, I can also add tests for the parser.')
+    expect(offered).toEqual([{ text: 'Go ahead', rule: 'stated-offer', source: 'If you’d like, I can also add tests for the parser.' }])
+    expect(describeWhy(offered[0]!)).toBe('from an offer Claude made: "If you’d like, I can also add tests for the parser."')
+  })
+
+  test('“I can either A or B” is an offer of its own, not a question', () => {
+    const ways = explainChoices('I can either patch the parser or rewrite the lexer. Which would you prefer?')
+    expect(ways).toEqual(
+      ['Patch the parser', 'Rewrite the lexer'].map(text => ({ text, rule: 'either-offer', source: 'I can either patch the parser or rewrite the lexer.' })),
+    )
+    expect(describeWhy(ways[1]!)).toBe('from an either/or offer Claude made: "I can either patch the parser or rewrite the lexer."')
+  })
+
+  test('every rule has a name, so no line reads "from undefined"', () => {
+    // tsc refuses this object when a rule is missing from it.
+    const every = { 'yes-no': 1, 'either-or': 1, pick: 1, 'quoted-reply': 1, 'next-step': 1, list: 1, 'stated-offer': 1, 'either-offer': 1 } satisfies Record<Rule, 1>
+    const rules = Object.keys(every) as Rule[]
+    for (const rule of rules) expect(describeWhy({ rule, source: 'x' })).not.toContain('undefined')
+  })
+
   describe('the focused button finds its reason by its text, not its place', () => {
     const asked = explainChoices('The fix is ready on the branch. Should I push it?')
 
@@ -679,8 +702,8 @@ describe('the band', () => {
     await $.turn.complete({ answer: 'Should I push it?', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
 
     const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
-    expect(await band.find({ type: 'Button', key: 'choice-0', text: '𝔜𝔢𝔰' })).toBeDefined()
-    expect(await band.find({ type: 'Button', key: 'choice-1', text: '𝔑𝔬' })).toBeDefined()
+    expect(await band.find({ type: 'Button', key: 'choice-0', text: 'Yes' })).toBeDefined()
+    expect(await band.find({ type: 'Button', key: 'choice-1', text: 'No' })).toBeDefined()
 
     await band.press({ key: 'choice-0' })
     for (let i = 0; i < 50 && !sent.length; i++) await Promise.resolve()
@@ -689,7 +712,7 @@ describe('the band', () => {
     await band.unmount()
   })
 
-  test('labels are in Fraktur, gap capitals included, while a click sends the plain text', async ($, on) => {
+  test('labels are the plain text a click sends, letter case and digits kept', async ($, on) => {
     const sent: string[] = []
     on('turn.complete', () => ({ text: '' }))
     on('prompt.submit', (_, e) => {
@@ -700,8 +723,8 @@ describe('the band', () => {
     await $.turn.complete({ answer: 'Pick one: Rebase or Close 18.', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
 
     const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
-    expect(await band.find({ type: 'Button', key: 'choice-0', text: 'ℜ𝔢𝔟𝔞𝔰𝔢' })).toBeDefined()
-    expect(await band.find({ type: 'Button', key: 'choice-1', text: 'ℭ𝔩𝔬𝔰𝔢 18' })).toBeDefined()
+    expect(await band.find({ type: 'Button', key: 'choice-0', text: 'Rebase' })).toBeDefined()
+    expect(await band.find({ type: 'Button', key: 'choice-1', text: 'Close 18' })).toBeDefined()
 
     await band.press({ key: 'choice-1' })
     for (let i = 0; i < 50 && !sent.length; i++) await Promise.resolve()

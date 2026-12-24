@@ -1,7 +1,7 @@
 export type Choices = readonly string[]
 
 /** Which pattern in findChoices made a button. */
-export type Rule = 'yes-no' | 'either-or' | 'pick' | 'quoted-reply' | 'next-step' | 'list'
+export type Rule = 'yes-no' | 'either-or' | 'pick' | 'quoted-reply' | 'next-step' | 'list' | 'stated-offer' | 'either-offer'
 
 /** Why a button was shown: the rule, the sentence of Claude's answer it came from and, for a list, the line that asked. */
 export type Why = { rule: Rule; source: string; ask?: string }

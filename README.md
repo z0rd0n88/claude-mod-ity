@@ -118,7 +118,9 @@ It works in the terminal and in the Claude Desktop Code tab. It reads the reply 
 | A closing either/or: "Should I merge it now or wait for review?" | Merge it now, Wait for review |
 | A closing "Should I use Redis, Postgres or SQLite?" | Use Redis, Postgres, SQLite |
 | A pick: "Pick one: merge, rebase or squash." | merge, rebase, squash |
-| A list under "Which one?", "How should I proceed?", "Options:", "Still open:" or "Reply with the number", or above "Which one would you like?" | One per item; a long item becomes "Start with #12" or "Option 2: Rewrite the lexer…" |
+| A closing offer of two things: "I can either patch the parser or rewrite the lexer." | Patch the parser, Rewrite the lexer |
+| A closing offer stated, not asked: "If you'd like, I can also add tests.", "Let me know if you want me to add a migration." | Go ahead |
+| A list under "Which one?", "How should I proceed?", "Options:", "Still open:" or "Reply with the number", or above "Which one would you like?" | One per item; an item that opens with bold words ("**Patch the parser** – small change") is named by them, and a long one becomes "Start with #12" or "Option 2: Rewrite the lexer…" |
 | Quoted replies: Say "push" and I'll push. Reply "keep" or "drop". | push; keep, drop |
 | Next: a step Claude offers to do ("I'll…") | Go ahead |
 | Next: a check ("check", "confirm", "try", "tell me if") | It worked, It didn't work |
@@ -131,14 +133,17 @@ It leaves out what it can recognize as not an offer:
 - Code blocks, inline code, block quotes, tables, headings, and what follows "The page says:".
 - A whole reply that holds raw HTML, or a code block with no clear end.
 - A question Claude goes on to answer, and an "A or B" question that does not split into two clear replies.
+- The half of an "or" question that you would do yourself: "Should I keep going, or would you like to take it from here?" gives only Keep going.
+- In "I can either A or B", Claude's comment after a dash or in brackets, and a half that is not an action ("or not", "or Postgres for this").
+- An offer of nothing in particular: "Let me know if you'd like any other changes", "if you have any questions".
 - A Next: step that needs your own words ("paste the output", "give me the key") or that you should not take yet ("wait for CI", "don't merge").
 - A whole set of options when one of them starts like a command (`/`, `!`, `@`, `&`), is over 160 characters, or does not fit in the 8 buttons.
 
 Yes, No, Done, Go ahead and It worked appear only when the reply asks one thing.
 
-The buttons clear when you send a prompt, and stay hidden while Claude works. Labels are drawn in Fraktur; the click sends the plain text. In the terminal, press ctrl+x tab to focus the buttons, then Enter. In Desktop, the buttons stay hidden when the app's own next-step box has some.
+The buttons clear when you send a prompt, and stay hidden while Claude works. A button's label is the exact text its click sends. In the terminal, press ctrl+x tab to focus the buttons, then Enter. In Desktop, the buttons stay hidden when the app's own next-step box has some.
 
-While a button has the focus in the terminal, a dim line under the buttons says why it is there: the kind of choice it came from and the sentence of Claude's reply it was read from, for example `from a yes/no question: "Should I push it?"`. Desktop does not show this line yet.
+While a button has the focus in the terminal, a dim line under the buttons says why it is there: the kind of choice it came from and the sentence of Claude's reply it was read from, for example `from a yes/no question: "Should I push it?"`, or `from an either/or offer Claude made: "I can either patch the parser or rewrite the lexer."`. Desktop does not show this line yet.
 
 Install, at the Claude Code prompt:
 
