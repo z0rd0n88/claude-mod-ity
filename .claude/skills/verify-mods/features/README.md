@@ -26,6 +26,7 @@ What each mod does for a user, and how to prove it in a real terminal session. R
 
 - [next-action-hero](next-action-hero.md): buttons for the choices in Claude's last reply.
 - [compact-courier](compact-courier.md): a button that compacts the session with a detailed summary.
+- [band-toggle](band-toggle.md): a button and command that hide the panels above the prompt.
 
 ## Not mapped
 

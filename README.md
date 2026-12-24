@@ -169,6 +169,18 @@ A `turn` file holds the **whole answer**, so it can contain anything a session s
 jq -c '{at, kind, choices, picked}' ~/.claude/logs/next-action-hero/2026-12-10/*.json
 ```
 
+## band-toggle
+
+A `👀` button in the prompt footer, or `/band-toggle`, hides every mod panel above the prompt and brings them back. It covers other people's mods too, with no change to them. Hidden mods keep running. A survey still shows. Each new session starts with the panels shown.
+
+Install, at the Claude Code prompt:
+
+```
+/plugin install band-toggle --marketplace z0rd0n88/claude-mod-ity
+```
+
+Tested in the terminal on Claude Code 2.1.352, not yet looked at in Desktop.
+
 ## Themes
 
 A theme is a mod that sets how the Claude Desktop app looks, with `$.theme.set`: colors, a backdrop and the style of the conversation's rows. Themes live in `themes/`, apart from the mods in `mods/`, and install the same way. The terminal draws no theme.
