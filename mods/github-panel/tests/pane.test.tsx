@@ -285,10 +285,13 @@ describe('github-panel', () => {
     on('command.register', ($, e) => ({ value: { command: e.name } }))
     // the plugin's store, kept between sessions: what was hidden before this one started
     const store: Record<string, unknown> = { hidden: ['acme/web'] }
-    on('store.get', ($, e) => ({ value: store[e.key] }))
+    let version = 1
+    on('store.get', ($, e) => ({ value: store[e.key], version }))
     on('store.set', ($, e) => {
+      if (e.ifVersion !== undefined && e.ifVersion !== version) return { value: { isSet: false, version } }
       store[e.key] = e.value
-      return { value: undefined }
+      version += 1
+      return { value: { isSet: true, version } }
     })
     const calls: string[][] = []
     on('process.run', ($, e) => {
@@ -461,5 +464,163 @@ describe('github-panel', () => {
     pane = await mount()
     expect(await pane.find({ type: 'Text', text: /Bad credentials/ })).toBeDefined()
     expect(await pane.find({ type: 'Text', text: /No repositories shown/ })).toBeUndefined()
+  })
+
+  test('an older answer for the same choice never replaces a newer one, nor does its error', async ($, on) => {
+    on('session.start', ($, e) => ({ cwd: e.cwd }))
+    on('ui.status', () => ({ value: undefined }))
+    on('command.register', ($, e) => ({ value: { command: e.name } }))
+    on('store.get', () => ({ value: undefined }))
+    const held: ((v: ReturnType<typeof ok>) => void)[] = []
+    let holdNext = false
+    let holdRepos = false
+    let n = 0
+    const calls: string[][] = []
+    on('process.run', ($, e) => {
+      const argv = [...e.argv]
+      calls.push(argv)
+      if (argv[2] === 'user/repos') {
+        if (!holdRepos) return ok('acme/web\n')
+        holdRepos = false
+        return new Promise(resolve => held.push(resolve))
+      }
+      n += 1
+      const answer = ok(JSON.stringify([row('acme/web', n, `Answer ${n}`)]))
+      if (!holdNext) return answer
+      holdNext = false
+      return new Promise(resolve => held.push(resolve))
+    })
+    const searches = () => searchesIn(calls)
+    const mount = () => $.ui.mount({ plugin: 'github-panel', surface: 'desktop', ...PANE })
+    await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+    await settle(() => searches().length === 1)
+    let pane = await mount()
+
+    // Refresh twice: the first search is slow, the second answers at once, then the first lands
+    holdNext = true
+    await pane.press({ key: 'refresh' })
+    await settle(() => held.length === 1)
+    await pane.press({ key: 'refresh' })
+    await settle(() => searches().length === 3)
+    await settle(() => false)
+    held.shift()!(ok(JSON.stringify([row('acme/web', 99, 'Stale answer')])))
+    await settle(() => false)
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Link', text: /#3 Answer 3/ })).toBeDefined()
+    expect(await pane.find({ type: 'Link', text: /Stale answer/ })).toBeUndefined()
+
+    // The same with an error: a slow failure does not paint over the fresh rows
+    holdNext = true
+    await pane.press({ key: 'refresh' })
+    await settle(() => held.length === 1)
+    await pane.press({ key: 'refresh' })
+    await settle(() => searches().length === 5)
+    await settle(() => false)
+    held.shift()!({ value: { exitCode: 1, stdout: '', stderr: 'stale failure', isStdoutTruncated: false, isStderrTruncated: false } })
+    await settle(() => false)
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Link', text: /#5 Answer 5/ })).toBeDefined()
+    expect(await pane.find({ type: 'Text', text: /stale failure/ })).toBeUndefined()
+
+    // A slow Refresh whose repository list fails after a newer Refresh drew its rows leaves them alone
+    holdRepos = true
+    const repoCalls = () => calls.filter(c => c[2] === 'user/repos').length
+    const before = repoCalls()
+    await pane.press({ key: 'refresh' })
+    await settle(() => held.length === 1)
+    await pane.press({ key: 'refresh' })
+    await settle(() => searches().length === 6)
+    await settle(() => false)
+    expect(repoCalls()).toBe(before + 2)
+    held.shift()!({ value: { exitCode: 1, stdout: '', stderr: 'stale repo failure', isStdoutTruncated: false, isStderrTruncated: false } })
+    await settle(() => false)
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Link', text: /#6 Answer 6/ })).toBeDefined()
+    expect(await pane.find({ type: 'Text', text: /stale repo failure/ })).toBeUndefined()
+  })
+
+  test('Hide keeps a repository another session hid while this one was saving', async ($, on) => {
+    on('session.start', ($, e) => ({ cwd: e.cwd }))
+    on('ui.status', () => ({ value: undefined }))
+    on('command.register', ($, e) => ({ value: { command: e.name } }))
+    const store: Record<string, unknown> = { hidden: [] }
+    let version = 1
+    let raced = false
+    on('store.get', ($, e) => ({ value: store[e.key], version }))
+    on('store.set', ($, e) => {
+      // another session hides zed/solo between this session's read and its write
+      if (!raced) {
+        raced = true
+        store.hidden = ['zed/solo']
+        version += 1
+      }
+      if (e.ifVersion !== undefined && e.ifVersion !== version) return { value: { isSet: false, version } }
+      store[e.key] = e.value
+      version += 1
+      return { value: { isSet: true, version } }
+    })
+    const calls: string[][] = []
+    on('process.run', ($, e) => {
+      calls.push([...e.argv])
+      return answer([...e.argv])
+    })
+    const searches = () => searchesIn(calls)
+    const mount = () => $.ui.mount({ plugin: 'github-panel', surface: 'desktop', ...PANE })
+    await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+    await settle(() => searches().length === 1)
+    let pane = await mount()
+    await pane.select({ key: 'repo', value: 'acme/api' })
+    await settle(() => false)
+    await pane.unmount()
+    pane = await mount()
+    await pane.press({ key: 'hide' })
+    await settle(() => false)
+    expect(store.hidden).toEqual(expect.arrayContaining(['zed/solo', 'acme/api']))
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Button', key: 'hidden', text: 'Hidden (2)' })).toBeDefined()
+  })
+
+  test('Details keeps only https links live, and links to the full navigator', async ($, on) => {
+    on('session.start', ($, e) => ({ cwd: e.cwd }))
+    on('ui.status', () => ({ value: undefined }))
+    on('command.register', ($, e) => ({ value: { command: e.name } }))
+    on('store.get', () => ({ value: undefined }))
+    // the plain forms, then forms a markdown renderer decodes back into a scheme: a backslash escape,
+    // character references, a tab inside the scheme, a word stuck to the scheme, and a bare www. autolink
+    const body = [
+      'See [the log](file:///etc/passwd), [a mirror](HTTP://evil.example/x) or http://evil.example, and [the docs](https://ok.example/d).',
+      '[s](file\\://host/s) [e](&#102;ile://host) [c](file&colon;//host) [d](http&#58;//evil) [x](http&#x3A;//evil)',
+      '<ht\ttp://evil> _http://evil www.evil.example',
+      'Note: plain prose keeps its colon.',
+    ].join('\n')
+    const calls: string[][] = []
+    on('process.run', ($, e) => {
+      const argv = [...e.argv]
+      calls.push(argv)
+      if (argv[2] === 'user/repos') return ok('acme/api\n')
+      return ok(JSON.stringify([row('acme/api', 60, 'Links', { body })]))
+    })
+    const mount = () => $.ui.mount({ plugin: 'github-panel', surface: 'desktop', ...PANE })
+    await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+    await settle(() => searchesIn(calls).length === 1)
+    await settle(() => false)
+    let pane = await mount()
+    await pane.press({ key: 'details:acme/api#60' })
+    await pane.unmount()
+    pane = await mount()
+    const md = (await pane.find({ type: 'Markdown' }))?.props?.text as string
+    expect(md).toMatch(/\[the docs\]\(https:\/\/ok\.example\/d\)/)
+    // apart from https:, no colon that could end a scheme is left joined to the text before it
+    expect(md.replace(/https:/gi, '')).not.toMatch(/[^\u2060]:(?=\S)/)
+    expect(md).not.toMatch(/&(?:#0*58|#x0*3a|colon);/i)
+    expect(md).not.toMatch(/www\./i)
+    expect(md).toMatch(/the log.*a mirror.*evil\.example/)
+    expect(md).toContain('Note: plain prose keeps its colon.')
+    // Desktop draws no dropdowns, so every view keeps the way to the full navigator
+    expect(await pane.find({ type: 'Link', text: /Open GitHub Navigator/ })).toBeDefined()
   })
 })

@@ -32,45 +32,62 @@ const clean = (s: string): string => s.replace(HIDDEN, ' ').trim()
 // Markdown takes tab and newline as its only control characters
 const cleanBody = (s: string): string =>
   s.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f‪-‮⁦-⁩]/g, '')
+// Markdown draws https:, http: and file: links, and reads a scheme back out of a backslash escape, a character
+// reference or a tab, so the check is on the colon itself: colon references are decoded, then every colon with text
+// after it, other than the one ending "https", gets a word joiner before it, and no other scheme can form. A bare
+// "www." (an autolink to http:) gets one too.
+// ponytail: this also marks colons in code and times ("12:30"); parse the markdown if a copied snippet breaks.
+const httpsOnly = (s: string): string =>
+  s.replace(/&(?:#0*58|#x0*3a|colon);/gi, ':').replace(/(?<!https):(?=\S)/gi, '\u2060:').replace(/www\./gi, 'www\u2060.')
 
-async function fail($: EngineInterface, error: string): Promise<void> {
-  await update($, nav, n => ({ ...n, error: clean(error) }))
+// Each search takes the next number; only the newest one's rows or failure reach the pane
+let latest = 0
+
+// `searchId`, a search's number: its failure is drawn only while it is the newest search
+async function fail($: EngineInterface, error: string, searchId?: number): Promise<void> {
+  await update($, nav, n => (searchId === undefined || searchId === latest ? { ...n, error: clean(error) } : n))
 }
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
 // gh's stdout, or undefined after the failure is drawn in the pane: an exit code, a process that could not start
 // or timed out, and an answer cut off mid-JSON never leave the pane on "Loading..." or on stale rows.
-async function gh($: EngineInterface, argv: string[]): Promise<string | undefined> {
+async function gh($: EngineInterface, argv: string[], searchId?: number): Promise<string | undefined> {
   try {
     const ran = await $.process.run(argv, { timeoutMs: 30_000 })
-    if (ran.exitCode !== 0) return void (await fail($, ran.stderr.trim() || `gh exited ${ran.exitCode}`))
-    if (ran.isStdoutTruncated) return void (await fail($, 'gh answered with more than the pane can read; narrow the search'))
+    if (ran.exitCode !== 0) return void (await fail($, ran.stderr.trim() || `gh exited ${ran.exitCode}`, searchId))
+    if (ran.isStdoutTruncated) return void (await fail($, 'gh answered with more than the pane can read; narrow the search', searchId))
     return ran.stdout
   } catch (err) {
-    return void (await fail($, `gh failed: ${message(err)}`))
+    return void (await fail($, `gh failed: ${message(err)}`, searchId))
   }
 }
 
 // Every repository the account can reach: its own, its organizations', and ones it collaborates on.
 // Answers whether the list was read, so Refresh does not paint over its error with the search's.
-async function fetchRepos($: EngineInterface): Promise<boolean> {
-  const out = await gh($, ['gh', 'api', 'user/repos', '--paginate', '--jq', '.[].full_name'])
+async function fetchRepos($: EngineInterface, searchId: number): Promise<boolean> {
+  const out = await gh($, ['gh', 'api', 'user/repos', '--paginate', '--jq', '.[].full_name'], searchId)
   if (out === undefined) return false
   // A paginated answer can list one repository twice, and a Select refuses a repeated option
   const repos = [...new Set(out.split('\n').filter(Boolean))].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))
   try {
     const kept = await $.store.get('hidden')
     const hidden = Array.isArray(kept) ? kept.filter((r): r is string => typeof r === 'string') : []
+    // A list read for a search a newer one has overtaken is dropped, and so is that search
+    let isNewest = true
     await update($, nav, n => {
+      if (searchId !== latest) {
+        isNewest = false
+        return n
+      }
       const m = { ...n, repos, hidden }
       // A picked repository that is gone, or hidden from another session, falls back to all
       if (m.repo !== ALL && !visible(m).includes(m.repo)) m.repo = ALL
       if (m.owner !== ALL && reposIn(m).length === 0) m.owner = ALL
       return m
     })
-    return true
+    return isNewest
   } catch (err) {
-    await fail($, `Could not read hidden repositories: ${message(err)}`)
+    await fail($, `Could not read hidden repositories: ${message(err)}`, searchId)
     return false
   }
 }
@@ -106,21 +123,17 @@ function searchArgv(n: Nav, scope: string[]): string[] {
 }
 
 async function fetchItems($: EngineInterface): Promise<void> {
+  const searchId = ++latest
   let asked = await read($, nav)
   // A repository list never read (gh api user/repos failed) is read again, so its error is drawn again instead of
   // an empty answer under the new filter
   if (asked.repos.length === 0) {
-    if (!(await fetchRepos($))) return
+    if (!(await fetchRepos($, searchId))) return
     asked = await read($, nav)
   }
   const scope = scopeOf(asked)
   // Nothing in scope (every repository hidden, or none reachable) is an answer, not a wait
-  if (scope.length === 0) {
-    await update($, nav, n =>
-      choiceOf(n) === choiceOf(asked) ? { ...n, items: [], error: undefined, fetchedAt: new Date().toISOString() } : n,
-    )
-    return
-  }
+  if (scope.length === 0) return drawRows($, searchId, asked, [])
   type Row = {
     number: number; title: string; url: string; updatedAt: string; createdAt: string; state: string; isDraft?: boolean
     author?: { login?: string }; assignees?: { login: string }[]; labels?: { name: string }[]
@@ -129,12 +142,12 @@ async function fetchItems($: EngineInterface): Promise<void> {
   const chunks = Array.from({ length: Math.ceil(scope.length / CHUNK) }, (_, i) => scope.slice(i * CHUNK, (i + 1) * CHUNK))
   const rows: Row[] = []
   for (const chunk of chunks) {
-    const out = await gh($, searchArgv(asked, chunk))
+    const out = await gh($, searchArgv(asked, chunk), searchId)
     if (out === undefined) return
     try {
       rows.push(...(JSON.parse(out) as Row[]))
     } catch (err) {
-      return fail($, `gh answered with something other than JSON: ${message(err)}`)
+      return fail($, `gh answered with something other than JSON: ${message(err)}`, searchId)
     }
   }
   // Chunks are merged in the order gh sorts by, then cut to the page size
@@ -148,16 +161,20 @@ async function fetchItems($: EngineInterface): Promise<void> {
     assignees: (r.assignees ?? []).map(a => clean(a.login)),
     labels: (r.labels ?? []).map(l => clean(l.name)),
     comments: r.commentsCount ?? 0,
-    body: cleanBody(r.body ?? '').slice(0, 20_000), // a long body is cut to keep state small
+    body: httpsOnly(cleanBody(r.body ?? '')).slice(0, 20_000), // a long body is cut to keep state small
   }))
-  // A slow answer for a choice the person has since changed is dropped
+  await drawRows($, searchId, asked, items)
+}
+
+// A slow answer, for a choice the person has since changed or overtaken by a newer search, is dropped
+async function drawRows($: EngineInterface, searchId: number, asked: Nav, items: Item[]): Promise<void> {
   await update($, nav, n =>
-    choiceOf(n) === choiceOf(asked) ? { ...n, items, error: undefined, fetchedAt: new Date().toISOString() } : n,
+    searchId === latest && choiceOf(n) === choiceOf(asked) ? { ...n, items, error: undefined, fetchedAt: new Date().toISOString() } : n,
   )
 }
 
 async function refresh($: EngineInterface): Promise<void> {
-  if (await fetchRepos($)) await fetchItems($)
+  if (await fetchRepos($, ++latest)) await fetchItems($)
 }
 
 async function choose($: EngineInterface, pick: Partial<Choice>): Promise<void> {
@@ -175,14 +192,23 @@ async function choose($: EngineInterface, pick: Partial<Choice>): Promise<void> 
 // Hide or show one repository, kept in the store so the next session leaves it out too.
 // Hiding returns to all repositories, and to all owners when the owner shown has none left.
 async function setHidden($: EngineInterface, repo: string, hide: boolean): Promise<void> {
-  const n = await read($, nav)
-  const hidden = hide ? [...new Set([...n.hidden, repo])] : n.hidden.filter(r => r !== repo)
+  // Read, change and write the stored list under its version, so a quick second press, or another session's
+  // change, is kept. ponytail: five tries; past that the press is reported as not saved.
+  let hidden: string[] | undefined
   try {
-    await $.store.set('hidden', hidden)
+    for (let i = 0; i < 5 && !hidden; i++) {
+      const held = await $.store.get('hidden', { isVersioned: true })
+      const now = Array.isArray(held.value) ? held.value.filter((r): r is string => typeof r === 'string') : []
+      const wanted = hide ? [...new Set([...now, repo])] : now.filter(r => r !== repo)
+      if ((await $.store.set('hidden', wanted, { ifVersion: held.version })).isSet) hidden = wanted
+    }
   } catch (err) {
     return fail($, `Could not save hidden repositories: ${message(err)}`)
   }
-  await update($, nav, m => ({ ...m, hidden }))
+  if (!hidden) return fail($, 'Could not save hidden repositories: another session kept changing them')
+  const saved = hidden
+  const n = await read($, nav)
+  await update($, nav, m => ({ ...m, hidden: saved }))
   // choose() with an owner also resets the repository to all
   await choose($, hide ? { owner: reposIn({ ...n, hidden }).length > 0 ? n.owner : ALL } : {})
 }
@@ -285,6 +311,8 @@ export const register: Register = on => {
     const taskButton = (i: Item) =>
       // The row's own kind: an Issues search can still return pull requests (is:pr)
       i.state === 'open' && <Button key={`task:${i.repo}#${i.number}`} onPress={() => void launch($, i, /\/pull\/\d+$/.test(i.url) ? 'pr' : 'issue')}>Task</Button>
+    // Desktop's pane draws no dropdowns or search field, so every view starts with the way to the full navigator
+    const toNavigator = <Link key="navigator" href={NAVIGATOR} label="Open GitHub Navigator" />
 
     // Details of one item, in place of the list
     const shown = n.open && n.items.find(i => `${i.repo}#${i.number}` === n.open)
@@ -292,6 +320,7 @@ export const register: Register = on => {
       const id = `${shown.repo}#${shown.number}`
       return (
         <Box flexDirection="column">
+          {toNavigator}
           <Box alignItems="center" gap={1}>
             <Button key="back" onPress={() => void show($, undefined)}>Back</Button>
             <Link href={shown.url} label="Open on GitHub" />
@@ -314,6 +343,7 @@ export const register: Register = on => {
     if (n.showHidden) {
       return (
         <Box flexDirection="column">
+          {toNavigator}
           <Button key="back" onPress={() => void showHidden($, false)}>Back</Button>
           {n.error && <Text color="red">{n.error}</Text>}
           {n.hidden.length === 0 && <Text dimColor>No hidden repositories.</Text>}
@@ -348,7 +378,7 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column">
-        <Link href={NAVIGATOR} label="Open GitHub Navigator" />
+        {toNavigator}
         <Select
           key="owner"
           label="Owner"
