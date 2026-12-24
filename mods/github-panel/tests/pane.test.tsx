@@ -405,12 +405,17 @@ describe('github-panel', () => {
     on('store.get', () => ({ value: undefined }))
     const held: ((v: ReturnType<typeof ok>) => void)[] = []
     let holdNext = false
+    let holdRepos = false
     let n = 0
     const calls: string[][] = []
     on('process.run', ($, e) => {
       const argv = [...e.argv]
       calls.push(argv)
-      if (argv[2] === 'user/repos') return ok('acme/web\n')
+      if (argv[2] === 'user/repos') {
+        if (!holdRepos) return ok('acme/web\n')
+        holdRepos = false
+        return new Promise(resolve => held.push(resolve))
+      }
       n += 1
       const answer = ok(JSON.stringify([row('acme/web', n, `Answer ${n}`)]))
       if (!holdNext) return answer
@@ -450,6 +455,23 @@ describe('github-panel', () => {
     pane = await mount()
     expect(await pane.find({ type: 'Link', text: /#5 Answer 5/ })).toBeDefined()
     expect(await pane.find({ type: 'Text', text: /stale failure/ })).toBeUndefined()
+
+    // A slow Refresh whose repository list fails after a newer Refresh drew its rows leaves them alone
+    holdRepos = true
+    const repoCalls = () => calls.filter(c => c[2] === 'user/repos').length
+    const before = repoCalls()
+    await pane.press({ key: 'refresh' })
+    await settle(() => held.length === 1)
+    await pane.press({ key: 'refresh' })
+    await settle(() => searches().length === 6)
+    await settle(() => false)
+    expect(repoCalls()).toBe(before + 2)
+    held.shift()!({ value: { exitCode: 1, stdout: '', stderr: 'stale repo failure', isStdoutTruncated: false, isStderrTruncated: false } })
+    await settle(() => false)
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Link', text: /#6 Answer 6/ })).toBeDefined()
+    expect(await pane.find({ type: 'Text', text: /stale repo failure/ })).toBeUndefined()
   })
 
   test('Hide keeps a repository another session hid while this one was saving', async ($, on) => {
@@ -494,12 +516,19 @@ describe('github-panel', () => {
     expect(await pane.find({ type: 'Button', key: 'hidden', text: 'Hidden (2)' })).toBeDefined()
   })
 
-  test('Details keeps only https links live', async ($, on) => {
+  test('Details keeps only https links live, and links to the full navigator', async ($, on) => {
     on('session.start', ($, e) => ({ cwd: e.cwd }))
     on('ui.status', () => ({ value: undefined }))
     on('command.register', ($, e) => ({ value: { command: e.name } }))
     on('store.get', () => ({ value: undefined }))
-    const body = 'See [the log](file:///etc/passwd), [a mirror](HTTP://evil.example/x) or http://evil.example, and [the docs](https://ok.example/d).'
+    // the plain forms, then forms a markdown renderer decodes back into a scheme: a backslash escape,
+    // character references, a tab inside the scheme, a word stuck to the scheme, and a bare www. autolink
+    const body = [
+      'See [the log](file:///etc/passwd), [a mirror](HTTP://evil.example/x) or http://evil.example, and [the docs](https://ok.example/d).',
+      '[s](file\\://host/s) [e](&#102;ile://host) [c](file&colon;//host) [d](http&#58;//evil) [x](http&#x3A;//evil)',
+      '<ht\ttp://evil> _http://evil www.evil.example',
+      'Note: plain prose keeps its colon.',
+    ].join('\n')
     const calls: string[][] = []
     on('process.run', ($, e) => {
       const argv = [...e.argv]
@@ -517,7 +546,13 @@ describe('github-panel', () => {
     pane = await mount()
     const md = (await pane.find({ type: 'Markdown' }))?.props?.text as string
     expect(md).toMatch(/\[the docs\]\(https:\/\/ok\.example\/d\)/)
-    expect(md).not.toMatch(/\b(?:file|http):/i)
+    // apart from https:, no colon that could end a scheme is left joined to the text before it
+    expect(md.replace(/https:/gi, '')).not.toMatch(/[^\u2060]:(?=\S)/)
+    expect(md).not.toMatch(/&(?:#0*58|#x0*3a|colon);/i)
+    expect(md).not.toMatch(/www\./i)
     expect(md).toMatch(/the log.*a mirror.*evil\.example/)
+    expect(md).toContain('Note: plain prose keeps its colon.')
+    // Desktop draws no dropdowns, so every view keeps the way to the full navigator
+    expect(await pane.find({ type: 'Link', text: /Open GitHub Navigator/ })).toBeDefined()
   })
 })
