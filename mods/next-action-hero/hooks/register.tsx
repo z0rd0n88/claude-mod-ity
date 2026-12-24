@@ -1,10 +1,14 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Choices } from '../types'
+import type { Choice, Choices, Rule, Why } from '../types'
 
 // The choices Claude's last answer offered, each one the exact text a click sends.
 const choices = atom({ plugin: 'next-action-hero', key: 'choices' } as const, [] as Choices)
+// Why each of them was shown: the rule and the sentence it came from, kept with the text of its button.
+const reasons = atom({ plugin: 'next-action-hero', key: 'reasons' } as const, [] as readonly Choice[])
+// The key of the band Button the terminal's focus ring is on, or '' when it is on none of ours.
+const focused = atom({ plugin: 'next-action-hero', key: 'focused' } as const, '')
 // The turn those choices came from, so a click's log entry names the reply it answered.
 const shownFor = atom({ plugin: 'next-action-hero', key: 'turnId' } as const, '')
 // Set when this turn gave Desktop's next-step box its own buttons.
@@ -15,10 +19,38 @@ const MAX = 8
 const MAX_CHARS = 160
 // Past this a line is data, and the patterns below slow down on it.
 const MAX_LINE = 2000
+// The sentence a button came from is shown on one row; this keeps it from carrying a whole paragraph.
+const MAX_SOURCE = 200
 
 // A yes/no question opens with an offer, or asks how things stand.
 const OFFER = /^(?:(?:should|shall|can|may) (?:i|we)(?! ask)|(?:want|ok|okay) (?:me )?to|(?:do|would) you (?:want|like)|ready (?:for me )?to)\b/i
-const YES_NO = new RegExp(`${OFFER.source}|^(?:have|has|did|does|do|is|are|was|were) (?:you|it|they|the|this|that|these|those|both|all)\\b`, 'i')
+const YES_NO = new RegExp(
+  `${OFFER.source}|^(?:have|has|did|does|do|is|are|was|were) (?:you|it|they|the|this|that|these|those|both|all)\\b|^(?:sounds?|looks?) (?:good|right|ok(?:ay)?|reasonable)\\b|^(?:would|will) (?:that|this|it) (?:work|help|do)\\b`,
+  'i',
+)
+// What may follow an offer without taking its place: "Want me to add tests? Just let me know."
+const FILLER = /^(?:just )?(?:let me know|say the word)[.!]?$|^happy to help[.!]?$/i
+// The condition a stock Claude hangs on an offer it states: "If you'd like, I can…", "…if that's helpful."
+const IF_WANTED = String.raw`(?:you(?:['’]d| would) (?:like|prefer)|you want|you prefer|(?:that|it)(?:['’]s| is| would be| might be| could be) (?:helpful|useful)|(?:that|it)['’]d (?:help|be (?:helpful|useful))|helpful|useful|needed|you think it(?:['’]s| is) worth it)`
+const I_CAN = String.raw`(?:i|we) (?:can|could)(?!['’]t|n['’]t| not)`
+const HAPPY = String.raw`(?:i(?:['’]m| am) (?:also )?)?(?:happy|glad) to`
+// "If you'd like, I can also add tests." "I can update the README too, if that's helpful." "Let me know if you want me to add a migration."
+const OFFER_STATED = [
+  new RegExp(String.raw`^if ${IF_WANTED},?\s+(?:${I_CAN}|${HAPPY})(?:\s+also)?\s+(.+)$`, 'i'),
+  new RegExp(String.raw`^(?:${I_CAN}|${HAPPY})(?:\s+also)?\s+(.+?),?\s+if ${IF_WANTED}$`, 'i'),
+  new RegExp(String.raw`^(?:i can(?!['’]t|n['’]t| not) also|${HAPPY})\s+(.+)$`, 'i'),
+  /^(?:(?:just )?let me know|tell me|just say|say the word) if you(?:['’]d| would)? (?:like|want) me to\s+(.+)$/i,
+]
+// An offer of nothing in particular: "make any other changes", "answer questions", "go into more detail".
+const VAGUE =
+  /\b(?:any|anything|something|else|further|additional|questions?|issues?|more detail)\b|\bmore$|^(?:make|do) (?:changes|adjustments|tweaks)\b|^help(?: (?:out|with (?:that|this|it)))?$|^explain$|^(?:report|say|hear|see|know|announce)\b/i
+// Two things Claude offers to do: "I can either patch the parser or rewrite the lexer."
+const EITHER = new RegExp(String.raw`^(?:if ${IF_WANTED},?\s+)?${I_CAN} either\s+(.+?)(?:,?\s+(?:whichever|depending on (?:what|which)) you prefer)?$`, 'i')
+// A question that asks which of the two: "Which would you prefer?", "Let me know which you'd prefer."
+const WHICH = /^(?:(?:just )?let me know which|which\b|what (?:would|do) you prefer\b|your call\b|thoughts\?$)/i
+// Two actions joined by a bare "or": "add tests or update the docs". Both halves must open with one of these verbs.
+const ACTION =
+  /^(?:add|update|remove|delete|drop|fix|run|write|open|create|refactor|rename|move|keep|revert|merge|push|commit|rebase|squash|test|check|review|document|implement|split|leave|skip|stop|file|start|try|use|switch|change|look|investigate|deploy|build|install|clean|extract|make|rewrite|patch|close|explain|show|generate|migrate|convert|replace|simplify|debug|continue|proceed|wait|hold|go|undo|restore|reset|bump|release|tag|publish|backport|roll|set|walk|put|draft|wire|prepare|scaffold|port|sketch|benchmark|profile|ship|pin|vendor)\b/i
 // An "or" that joins no options: "or not?", "one or two tests".
 const PLAIN_OR = /\bwhether or not\b|\bor not(?=\?)|(?<![\w,.])(?:\d|one|two|three|four) or (?:\d|two|three|four|five|so|more)(?= \w)/gi
 // Someone else is talking: "The page says: …", "It reads: …", "The log's last line is: …".
@@ -30,12 +62,15 @@ const LIST_ASK = new RegExp(
   [
     /^which(?: \w+)?\?$/,
     /\bwhich (?:one|option|approach|of (?:these|those|them))\b.*[?:]$/,
-    /\b(?:which|how|who|whose)\b.*\b(?:(?:should|shall) (?:i|we)|(?:would|do) you (?:like|prefer|want|rather))\b.*[?:]$/,
+    /\b(?:which|how|who|whose)\b.*\b(?:(?:should|shall) (?:i|we)|(?:(?:would|do) you|you['’]d) (?:like|prefer|want|rather))\b.*[?:]$/,
+    /\bwhich (?:\w+ )?(?:sounds|seems|works|looks) (?:best|better|good|right)\b.*\?$/,
+    /^(?:just )?let me know (?:which|how you(?:['’]d| would) like to proceed|what you(?:['’]d| would) prefer)\b.*[.!?]$/,
+    /^if you['’]d like,? i can(?: also)?:$/,
     /\bwhat (?:would you (?:like|prefer|rather)|do you (?:want|prefer)|should (?:i|we) (?:do|start|use|fix|tackle|work|pick|build|try))\b.*[?:]$/,
     /^(?:(?:would you like|do you want|want) me to|should i):$/,
     /\breply with (?:the|a) (?:number|letter)\b/,
     /^(?:please )?(?:pick|choose) (?:one|between|from)\b.*:$/,
-    /^(?:(?:there are|here are|you have|i see) )?(?:(?:the|your|two|three|four|\d) )?(?:options?|choices)(?: here| now)?:$/,
+    /^(?:(?:there are|here are|you have|i see) )?(?:(?:the|your|two|three|four|\d|a few|a couple of|some|several) )?(?:options?|choices)(?: here| now)?:$/,
   ].map(r => r.source).join('|'),
   'i',
 )
@@ -183,18 +218,61 @@ function eitherOr(question: string): string[] {
     } else {
       parts = body.split(/\s+or\s+/i)
       const words = parts.map(wordCount)
-      if (parts.length !== 2 || !(words.every(n => n === 1) || (words[0]! > 1 && /^(?:wait|leave|keep|stop|skip|hold|do nothing)\b/i.test(parts[1]!)))) return []
+      const hold = words[0]! > 1 && /^(?:wait|leave|keep|stop|skip|hold|do nothing)\b/i.test(parts[1]!)
+      // Two actions, each more than a verb: "add tests or update the docs", not "delete or archive the records".
+      const acts = words.every(n => n > 1) && parts.every(p => ACTION.test(p))
+      if (parts.length !== 2 || !(words.every(n => n === 1) || hold || acts)) return []
     }
     // A bare number says nothing without the words before the first one: "lines 10, 20 or 30".
     if (parts.some((p, i) => wordCount(p) > 6 || (i > 0 && /^\d/.test(p)))) return []
   }
-  parts = parts.map(p => p.trim().replace(/^(?:would you rather|do you want (?:me )?to|should i|shall i)\s+/i, ''))
+  // "…, or would you like me to wait for CI?" A later half keeps only Claude's action. One the user would do goes: "…, or would
+  // you prefer to review it first?" As a button it would tell Claude to review it.
+  parts = parts
+    .map(p => p.trim())
+    .filter((p, i) => i === 0 || !/^(?:(?:would|do) you|you(?:['’]d| would))\s+(?:(?:rather|prefer|like|want)\s+to\b|rather\s+(?!(?:me|us|i|we|that)\b))/i.test(p))
+    .map(p => p.replace(/^(?:(?:would|do) you (?:rather|prefer|like|want)(?: (?:me|us) to)?|you(?:['’]d| would) (?:rather|prefer)(?: (?:me|us) to)?|should i|shall i)\s+/i, ''))
   // Not an option: a part with an unmatched bracket, cut from "(Yes, or Not now)"; a part that is its own question ("is a restart
   // enough"). A first part may open "Do" or "Have" as an order: "Do signup next".
   const open = (p: string): boolean => (p.match(/\(/g)?.length ?? 0) !== (p.match(/\)/g)?.length ?? 0)
   const asks = (p: string, i: number): boolean =>
     /^(?:is|are|was|were|does|did|can|could|will|would|should|shall|has|any|how|what|why|when|where|which|who|i|e\.g)\b/i.test(p) || (i > 0 && /^(?:do|have)\b/i.test(p))
   if (parts.some((p, i) => !p || open(p) || asks(p, i))) return []
+  return parts.map(p => p[0]!.toUpperCase() + p.slice(1))
+}
+
+/** A closing statement that offers one thing -> Go ahead, or [] when it offers nothing in particular. */
+function statedOffer(sentence: string): string[] {
+  if (/[?:]$/.test(sentence)) return []
+  const s = sentence.replace(/[.!]+$/, '').trim()
+  for (const [i, r] of OFFER_STATED.entries()) {
+    const act = r.exec(s)?.[1]?.trim().replace(/,?\s+(?:too|as well)$/i, '')
+    if (!act) continue
+    // "I can also see the logs" reports; with no "if you'd like" only an action is an offer.
+    if (i === 2 && !new RegExp(`^${HAPPY}`, 'i').test(s) && (!ACTION.test(act) || /\b(?:but|though|although)\b/i.test(act))) return []
+    return VAGUE.test(act) || /\sor\s/i.test(act) || /^(?:either|not)\b/i.test(act) ? [] : ['Go ahead']
+  }
+  return []
+}
+
+/** "I can either patch the parser or rewrite the lexer." -> [Patch the parser, Rewrite the lexer], or []. */
+function eitherStated(sentence: string): string[] {
+  const body = EITHER.exec(withoutLeadIn(sentence).replace(/[.!]+$/, '').trim())?.[1]
+  if (!body || /[?:]/.test(body) || /\b(?:whether|if|then|which|before|after|once|unless|because|but|so|since|though|although|while)\b/i.test(body)) return []
+  // What follows a dash or a semicolon, and brackets at the end, are Claude’s comment, not the option: "or wait — your call".
+  const parts = body
+    .split(/,\s+or\s/i.test(body) ? /,\s+(?:or\s+)?/i : /,\s+|\s+or\s+/i)
+    .map(p =>
+      p
+        .replace(/\s*[–—].*$|\s+-(?:\s.*)?$|\s*;.*$|\s*\([^()]*\)$/, '')
+        .trim()
+        .replace(/^(?:(?:i|we) (?:can|could)|just)\s+/i, ''),
+    )
+  const asks = /^(?:is|are|was|were|does|did|can|could|will|would|should|has|any|how|what|why|when|where|which|who|i|you)\b/i
+  if (parts.length < 2 || parts.length > 4) return []
+  // Each option is something to do, as with a bare "or": not "or not", not "or Postgres for this". "Or both" picks them all.
+  const act = (p: string, i: number): boolean => ACTION.test(p) || (i > 0 && /^both$/i.test(p))
+  if (parts.some((p, i) => !p || wordCount(p) > 12 || asks.test(p) || !act(p, i) || (p.match(/\(/g)?.length ?? 0) !== (p.match(/\)/g)?.length ?? 0))) return []
   return parts.map(p => p[0]!.toUpperCase() + p.slice(1))
 }
 
@@ -218,6 +296,17 @@ function nextReply(step: string): string[] {
   return NEXT_CHECK.test(step) ? ['It worked', 'It didn’t work'] : ['Done']
 }
 
+/** The bold words an item opens with, when they stand apart from the rest: "**Keep the cache**: fastest." -> "Keep the cache". */
+function boldLead(item: string): string | undefined {
+  const [, bold, rest] = /^\*\*([^*]+?)\*\*(.*)$/.exec(item.trim()) ?? []
+  if (!bold) return undefined
+  // "**Option A: Use zod** for the schema" names itself; any other bold words must end where the item pauses.
+  const label = /^(?:option|approach|plan|choice)\s+\w+\s*[:.)–—-]\s*/i
+  if (!label.test(bold) && !/^(?:\s*\([^()]*\))?(?:\s*(?:[:.]|[-–—]\s)|\s+[-–—]\s|\s*$)/.test(rest!)) return undefined
+  const lead = bold.trim().replace(/[:.]$/, '').replace(label, '').trim()
+  return lead && wordCount(lead) <= 8 && !/[?!]$/.test(lead) ? lead : undefined
+}
+
 /** One reply per list item: a short item as it stands, a decision by its #ref or subject, any other by its number. */
 function itemReplies(items: string[], isDecision: boolean, unmask: (s: string) => string): string[] {
   const texts = items.map(plain)
@@ -226,6 +315,9 @@ function itemReplies(items: string[], isDecision: boolean, unmask: (s: string) =
     const ref = refs.filter(r => r === refs[i]).length === 1 ? refs[i] : undefined
     const subject = /^((?:[^\s,()]+\s+){0,7}?[^\s,()]+)\s+(?:needs|is (?:still )?(?:waiting|open|up to)|awaits)\b/i.exec(text)?.[1]
     if (subject || (isDecision && ref)) return `Start with ${ref ?? subject}`
+    // "**Patch the parser** – small, but keeps the quirk": the bold words name the option.
+    const lead = boldLead(items[i]!)
+    if (lead) return lead
     const whole = text.replace(/\.$/, '')
     if (wordCount(whole) <= 6 && !/[?!]$/.test(whole)) return whole
     if (ref) return `Start with ${ref}`
@@ -234,19 +326,36 @@ function itemReplies(items: string[], isDecision: boolean, unmask: (s: string) =
   })
 }
 
+/** A set of choices one rule found, each with the sentence it came from. */
+type Found = { rule: Rule; ask?: string; choices: { text: string; source: string }[] }
+
+const found = (rule: Rule, source: string, texts: readonly string[]): Found => ({ rule, choices: texts.map(text => ({ text, source })) })
+
 /** Every choice the answer offers, in reading order, de-duplicated, at most `max` of them. */
 export function findChoices(answer: string, max: number = MAX): string[] {
+  return explainChoices(answer, max).map(c => c.text)
+}
+
+/** What findChoices finds, each choice with the rule that found it and the sentence of the answer it came from. */
+export function explainChoices(answer: string, max: number = MAX): Choice[] {
   const code: string[] = []
   const unmask = (s: string): string => s.replace(/[\ue000-\uf8ff]/g, c => code[c.charCodeAt(0) - 0xe000] ?? '')
+  // In a shown sentence inline code keeps its backticks, as the answer drew it.
+  const shown = (s: string): string => {
+    const text = s.replace(/[\ue000-\uf8ff]/g, c => `\`${code[c.charCodeAt(0) - 0xe000] ?? ''}\``).trim()
+    return text.length > MAX_SOURCE ? `${text.slice(0, MAX_SOURCE - 1).trimEnd()}…` : text
+  }
   const lines = spoken(answer, code)
   // Sets of choices that say what they are, and replies that do not (Yes, Done).
-  const named: string[][] = []
-  const bare: string[][] = []
+  const named: Found[] = []
+  const bare: Found[] = []
   const lists: { indent: number; intro: string; items: string[]; at: number; after?: string }[] = []
   let list: (typeof lists)[number] | undefined
   let last = ''
   let closing = ''
+  let closingIsNext = false
   let next: string[] | undefined
+  let nextLine = ''
   // Offers on lines above the closing one. With two open, "Yes" could answer either.
   let offers = 0
   let blank = false
@@ -259,7 +368,7 @@ export function findChoices(answer: string, max: number = MAX): string[] {
     }
     const item = LIST_ITEM.exec(raw)
     if (item) {
-      if (!list) lists.push((list = { indent: item[1]!.length, intro: last, items: [], at: named.push([]) - 1 }))
+      if (!list) lists.push((list = { indent: item[1]!.length, intro: last, items: [], at: named.push(found('list', '', [])) - 1 }))
       // A deeper item is a note on the option above it.
       if (item[1]!.length <= list.indent + 1) list.items.push(item[2]!)
       blank = false
@@ -283,17 +392,30 @@ export function findChoices(answer: string, max: number = MAX): string[] {
     if (!step || step.endsWith('?')) {
       if (closing.endsWith('?') && OFFER.test(withoutLeadIn(sentences(closing).at(-1)!))) offers++
       closing = step ?? line
+      closingIsNext = !!step
+    } else {
+      // The reply ends on this step, so a stated offer or an "either" above it is not what it closes on.
+      closingIsNext = true
     }
     const picks: string[] = []
+    // The sentences each kind came from.
+    const from = { picks: [] as string[], said: [] as string[] }
     const said = sentences(line).flatMap(s => {
       const body = s.replace(/^\W*next\b(?:[^:"“]*:\W*(?=\w)|\W+)/i, '')
       const pick = PICK.exec(body)
-      if (pick) picks.push(...splitOptions(pick[1]!))
-      return quotedReplies(body)
+      const options = pick ? splitOptions(pick[1]!) : []
+      if (options.length) from.picks.push(s)
+      picks.push(...options)
+      const replies = quotedReplies(body)
+      if (replies.length) from.said.push(s)
+      return replies
     })
-    named.push(picks, said)
+    named.push(found('pick', from.picks.join(' '), picks), found('quoted-reply', from.said.join(' '), said))
     // An earlier Next: is a step already taken.
-    if (step) next = said.length || picks.length ? [] : nextReply(step)
+    if (step) {
+      next = said.length || picks.length ? [] : nextReply(step)
+      nextLine = line
+    }
   })
 
   // Only the question the answer closes on: mid-answer Claude answers it, or it is prose.
@@ -301,49 +423,77 @@ export function findChoices(answer: string, max: number = MAX): string[] {
   const at = said.findLastIndex(s => s.endsWith('?'))
   const question = said[at] ?? ''
   // An offer may go on about itself: "Should I build it now? It takes ten minutes."
-  const isLast = said.slice(at + 1).every(s => OFFER.test(withoutLeadIn(question)) && /^(?:it|that|this|these|they)\b/i.test(s))
+  const isLast = said.slice(at + 1).every(s => FILLER.test(s) || (OFFER.test(withoutLeadIn(question)) && /^(?:it|that|this|these|they)\b/i.test(s)))
   const either = isLast ? eitherOr(question) : []
   const yesNo = either.length || !isLast ? [] : said.map(withoutLeadIn).filter(q => q.endsWith('?') && YES_NO.test(q))
   const isYesNo = !offers && yesNo.length === 1 && !/\sor\s/i.test(yesNo[0]!.replace(PLAIN_OR, ''))
-  if (yesNo.length) bare.push(isYesNo ? ['Yes', 'No'] : [])
-  if (next?.length) bare.push(next)
+  if (yesNo.length) bare.push(found('yes-no', yesNo[0]!, isYesNo ? ['Yes', 'No'] : []))
+  if (next?.length) bare.push(found('next-step', nextLine, next))
+  // An offer stated, not asked. "Let me know." after it changes nothing.
+  let end = said.length
+  while (end > 1 && FILLER.test(said[end - 1]!)) end--
+  const lastSaid = withoutLeadIn(said[end - 1] ?? '')
+  // "I can either A or B", alone or under "Which would you prefer?".
+  const twoWaysFrom = WHICH.test(lastSaid) && end > 1 ? said[end - 2]! : lastSaid
+  const twoWays = closingIsNext ? [] : eitherStated(twoWaysFrom)
+  if (at < 0 && !offers && !closingIsNext && !twoWays.length) {
+    const stated = statedOffer(lastSaid)
+    if (stated.length) bare.push(found('stated-offer', lastSaid, stated))
+  }
 
   for (const l of lists) {
     const intro = sentences(l.intro).at(-1) ?? ''
-    const isAsked = LIST_ASK.test(intro) || (lists.length === 1 && LIST_ASK.test(sentences(l.after ?? '').at(-1) ?? ''))
+    const after = sentences(l.after ?? '').at(-1) ?? ''
+    const isAskedAbove = LIST_ASK.test(intro)
+    const isAsked = isAskedAbove || (lists.length === 1 && LIST_ASK.test(after))
     // What is still open is a status under an answer that closes on an offer of its own.
     const isOpen = !isAsked && !isYesNo && LIST_OPEN.test(intro)
-    if (!SPEAKER.test(l.intro) && ((isAsked && l.items.length > 1) || isOpen)) named[l.at] = itemReplies(l.items, isOpen, unmask)
+    if (!SPEAKER.test(l.intro) && ((isAsked && l.items.length > 1) || isOpen)) {
+      const texts = itemReplies(l.items, isOpen, unmask)
+      named[l.at] = { rule: 'list', ask: isAskedAbove || isOpen ? intro : after, choices: texts.map((text, i) => ({ text, source: plain(l.items[i]!) })) }
+    }
   }
 
-  named.push(either)
+  named.push(found('either-or', question, either), found('either-offer', twoWaysFrom, twoWays))
 
-  const out: string[] = []
+  const why = (set: Found, source: string): Why => ({ rule: set.rule, source: shown(source), ...(set.ask && { ask: shown(set.ask) }) })
+  const out: Choice[] = []
   // A set that would make a button but does not fit: a bare Yes or Done would stand in for it.
   let dropped = false
   for (const set of named) {
-    const texts = set.map(s => unmask(s).trim()).filter((t, i, all) => all.findIndex(o => o.toLowerCase() === t.toLowerCase()) === i)
-    const fresh = texts.filter(t => !out.some(o => o.toLowerCase() === t.toLowerCase()))
+    const all = set.choices
+      .map(c => ({ ...c, text: unmask(c.text).trim() }))
+      .filter((c, i, every) => every.findIndex(o => o.text.toLowerCase() === c.text.toLowerCase()) === i)
+    const texts = all.map(c => c.text)
+    const fresh = all.filter(c => !out.some(o => o.text.toLowerCase() === c.text.toLowerCase()))
     // The text may come from a file or a page Claude quoted, and a click sends it as the person's prompt. So it opens as plain words, a
     // file name, an amount or a #ref: never with a prefix the prompt reads as a command (/, !, @, &, "# "). One option that cannot
     // be a button takes its set with it: what is left would hide a choice.
     if (!texts.every(t => /^(?:[\p{L}\p{N}_.]|\$\d|#\d)/u.test(t) && t.length <= MAX_CHARS)) continue
-    if (out.length + fresh.length <= max) out.push(...fresh)
+    if (out.length + fresh.length <= max) out.push(...fresh.map(c => ({ text: c.text, ...why(set, c.source) })))
     else dropped = true
   }
   // "Yes" and "Done" do not say what they answer, so they appear only when the answer asks one thing.
-  return out.length || bare.length !== 1 || dropped ? out : bare[0]!
+  if (out.length || bare.length !== 1 || dropped || bare[0]!.choices.length > max) return out
+  return bare[0]!.choices.map(c => ({ text: c.text, ...why(bare[0]!, c.source) }))
 }
 
-// The band's labels use the same Fraktur letters as the GH and Compact buttons.
-// Fraktur capitals C H I R Z sit in the letterlike block, not in the gaps of U+1D504..
-const CAPITAL_GAPS: Record<string, string> = { C: 'ℭ', H: 'ℌ', I: 'ℑ', R: 'ℜ', Z: 'ℨ' }
+/** The rule as the band names it, the way a person would say where the button came from. */
+const RULE_NAMES: Record<Rule, string> = {
+  'yes-no': 'a yes/no question',
+  'either-or': 'an either/or question',
+  pick: 'a "pick one" line',
+  'quoted-reply': 'a reply Claude told you to say',
+  'next-step': 'the Next: line',
+  list: 'a list',
+  'stated-offer': 'an offer Claude made',
+  'either-offer': 'an either/or offer Claude made',
+}
 
-// Digits and punctuation have no Fraktur form and pass through.
-function fraktur(text: string): string {
-  return text.replace(/[A-Za-z]/g, ch =>
-    ch >= 'a' ? String.fromCodePoint(0x1d51e + ch.charCodeAt(0) - 97) : (CAPITAL_GAPS[ch] ?? String.fromCodePoint(0x1d504 + ch.charCodeAt(0) - 65)),
-  )
+/** One line on why a button was shown: the rule, then the sentence it came from. */
+export function describeWhy(w: Why): string {
+  const rule = w.rule === 'list' && w.ask ? `a list ("${w.ask}")` : RULE_NAMES[w.rule]
+  return `from ${rule}: "${w.source}"`
 }
 
 /**
@@ -363,6 +513,17 @@ async function audit($: EngineInterface, kind: 'turn' | 'click', turnId: string,
   } catch (err) {
     $.ui.log(`next-action-hero: audit log not written: ${err instanceof Error ? err.message : String(err)}`)
   }
+}
+
+/**
+ * The why line for the focused Button, when the ring is on one of ours. A reason is matched by its button's text,
+ * never by position, so a later list from another source shows no line rather than another button's reason.
+ */
+export function whyFocused(list: Choices, why: readonly Choice[], key: string): string | undefined {
+  const i = /^choice-(\d+)$/.exec(key)?.[1]
+  const text = i === undefined ? undefined : list[Number(i)]
+  const w = text === undefined ? undefined : why.find(r => r.text === text)
+  return w && describeWhy(w)
 }
 
 async function choose($: EngineInterface, text: string, log: boolean): Promise<void> {
@@ -415,8 +576,12 @@ export const register: Register = (on, options) => {
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
       const yields = besideDesktopBox === 'hide' && (await read($, boxed))
-      const list = e.reason === 'answer' && !yields ? findChoices(e.answer, maxButtons) : []
+      // One list for the buttons and their reasons, so maxButtons cuts both alike.
+      const offered = e.reason === 'answer' && !yields ? explainChoices(e.answer, maxButtons) : []
+      const list = offered.map(c => c.text)
       await update($, boxed, () => false)
+      await update($, focused, () => '')
+      await update($, reasons, () => offered)
       await update($, choices, () => list)
       await update($, shownFor, () => e.turnId)
       if (log && e.reason === 'answer') void audit($, 'turn', e.turnId, { answer: e.answer, choices: list })
@@ -429,21 +594,36 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  // The band's focus ring moving, onto one of these Buttons or anything else in the band. Heard for every plugin's
+  // elements, so the ring moving to another mod's row clears ours.
+  on('ui.focus', { component: 'AbovePrompt', plugin: '*' }, async ($, e, next) => {
+    const result = await next(e)
+    if (result.deny === undefined) await update($, focused, () => (e.plugin === 'next-action-hero' && e.element) || '')
+    return result
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const below = await next(e)
     const list = await read($, choices)
     if (!list.length || e.props.hasSurvey || e.props.isWorking || (surfaces !== 'everywhere' && (e.surface ?? 'desktop') !== surfaces)) return below
     const { Box, Button, Text } = $.ui.resolve(e)
+    // While the person tabs through the buttons, the terminal says where the focused one came from.
+    const why = e.surface === 'terminal' && e.props.isFocused ? whyFocused(list, await read($, reasons), await read($, focused)) : undefined
     return (
       <Box flexDirection="column">
         <Box flexWrap="wrap" gap={1}>
           {list.map((c, i) => (
-            // Only the label is Fraktur; the click sends the plain choice.
-            <Button key={`choice-${i}`} label={fraktur(c)} onPress={() => void choose($, c, log)} />
+            // The label is the choice as plain text, the same text a click sends, so it reads in any font and to a screen reader.
+            <Button key={`choice-${i}`} label={c} onPress={() => void choose($, c, log)} />
           ))}
           {/* The terminal draws buttons as [ label ] with no sign they take focus. */}
           {e.surface === 'terminal' && <Text dimColor>ctrl+x tab to pick</Text>}
         </Box>
+        {why !== undefined && (
+          <Text dimColor wrap="truncate-end">
+            {why}
+          </Text>
+        )}
         {below}
       </Box>
     )
