@@ -20,7 +20,7 @@ const TEST = new RegExp(
     /^(?:npx\s+|pnpm\s+(?:exec|dlx)\s+|bunx\s+)?(?:jest|vitest|mocha|ava|playwright\s+test|pytest|rspec|phpunit|tox|nox)\b/,
     /^python3?\s+-m\s+(?:pytest|unittest)\b/,
     /^(?:go|cargo|dotnet|deno|swift|mix|bun)\s+test\b/,
-    /^(?:\.\/)?gradlew?\s+(?:\S+\s+)*test\b/,
+    /^(?:\.\/)?gradlew?\s+(?:\S+\s+)*(?:\S*:)?test\b/,
     /^mvn\s+(?:\S+\s+)*test\b/,
     /^make\s+(?:test|check)\b/,
     /^claude\s+plugin\s+test\b/,
