@@ -8,6 +8,12 @@
   "license": "MIT",
   "types": "./types/index.d.ts",
   "userConfig": {
+    "repoSteps": {
+      "type": "boolean",
+      "title": "Suggest steps from the repo",
+      "description": "When a reply offers no choices, show a step the turn left open: Fix the failing tests, Commit these changes, or Open a pull request. Runs git, and gh after a push.",
+      "default": true
+    },
     "log": {
       "type": "boolean",
       "title": "Log answers and clicks",

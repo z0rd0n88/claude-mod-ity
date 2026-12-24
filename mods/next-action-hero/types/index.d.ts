@@ -1,8 +1,11 @@
 export type Choices = readonly string[]
 
+// What the current turn did that the repo can confirm: files it edited, how its last test run went, whether it pushed.
+export type RepoWork = { edited: readonly string[]; tests: 'none' | 'passed' | 'failed'; pushed: boolean }
+
 declare module 'claude-code' {
   interface PluginState {
-    'next-action-hero': { choices: Choices; turnId: string; boxed: boolean }
+    'next-action-hero': { choices: Choices; turnId: string; boxed: boolean; work: RepoWork }
   }
 
   interface McpToolInputs {

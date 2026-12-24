@@ -12,6 +12,7 @@ When Claude's reply ends in a choice, the choices appear as buttons above the pr
 - `nah-quoted` draws nothing for a reply quoted from a file (0.1.3 and later).
 - `nah-log-off` writes no file under `~/.claude/logs/next-action-hero/` unless the `log` setting is on (0.1.3 and later).
 - `nah-box` hides the buttons beside Desktop's next-step box (0.1.3 and later, Desktop only).
+- `nah-repo` shows Fix the failing tests, Commit these changes or Open a pull request after a reply with no choices, from what the turn did (unreleased).
 
 ## How to get to it (user POV)
 
@@ -29,6 +30,7 @@ Preconditions: `$H launch mods/next-action-hero`, and `$H doctor` shows the vers
 - **Quiet.** Run `$H ask 'Reply with exactly this one line and nothing else, using no tools: All tests pass.'`, then `$H wait '^● All tests pass' 60`, and check that `$H screen` shows no `[ … ]` row above the prompt.
 - **Options** (0.1.3). Ask for the line `Should I merge it now or wait for review?`. The buttons read `𝔐𝔢𝔯𝔤𝔢 𝔦𝔱 𝔫𝔬𝔴` and `𝔚𝔞𝔦𝔱 𝔣𝔬𝔯 𝔯𝔢𝔳𝔦𝔢𝔴`.
 - **Quoted** (0.1.3). Ask for the line `> Next: I'll wipe the bucket.`. No `[ … ]` row appears; 0.1.2 draws `𝔊𝔬 𝔞𝔥𝔢𝔞𝔡`.
+- **Repo** (unreleased). In a scratch git repo, run `$H ask 'Create the file note.txt with the Write tool, holding the word hi. Do not commit it. Then reply with exactly: Wrote it.'`, then `$H wait '^● Wrote it' 90` and `$H capture repo`. The row above the prompt holds one button, for Commit these changes. With a test that fails, `npm test` run by Claude gives Fix the failing tests alone. Not yet seen live: whether a failed Bash call reaches the hook with `isError` set.
 - **Log off** (0.1.3). After the run, `find ~/.claude/logs/next-action-hero -newer "$OUT/session-id" -type f` prints nothing, where `$OUT` is the evidence folder `launch` printed. Another session with the log on also writes there.
 
 ## Gotchas

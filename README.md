@@ -138,6 +138,20 @@ Yes, No, Done, Go ahead and It worked appear only when the reply asks one thing.
 
 The buttons clear when you send a prompt, and stay hidden while Claude works. Labels are drawn in Fraktur; the click sends the plain text. In the terminal, press ctrl+x tab to focus the buttons, then Enter. In Desktop, the buttons stay hidden when the app's own next-step box has some.
 
+### Repo steps
+
+When a reply offers no choices and does not end on a question, the band can still show one or two steps the turn left open, read from what the turn did and from the repo. No model call:
+
+| The turn | Button |
+|---|---|
+| Ran a test command (`npm test`, `pytest`, `go test`, `cargo test`, `claude plugin test` and the like) whose last run failed | Fix the failing tests |
+| Edited files with Edit or Write that `git status` still shows as changed | Commit these changes |
+| Pushed a branch other than the default one, and `gh pr view` finds no pull request for it | Open a pull request |
+
+Failing tests come alone. The steps never replace choices Claude offered, never show beside Desktop's next-step box, and ignore what a subagent ran. The checks run after the turn ends and hold nothing up; if you send a prompt first, the steps are dropped. A test run counts as failed only when its command exits non-zero, so `npm test | tail` reads as a pass. Files changed by a shell command are not seen.
+
+The push check runs `gh`, which asks GitHub over the network; without `gh` it shows nothing. To turn repo steps off, run `/plugin configure next-action-hero@claude-mod-ity` and turn off **Suggest steps from the repo**.
+
 Install, at the Claude Code prompt:
 
 ```
@@ -161,7 +175,10 @@ Off by default. To check later whether the buttons fit, run `/plugin configure n
 ```
 ~/.claude/logs/next-action-hero/<UTC day>/<HHMMSS.mmm>-<turn id>-turn.json
 ~/.claude/logs/next-action-hero/<UTC day>/<HHMMSS.mmm>-<turn id>-click.json
+~/.claude/logs/next-action-hero/<UTC day>/<HHMMSS.mmm>-<turn id>-steps.json
 ```
+
+A `steps` file names the repo steps shown for that turn.
 
 A `turn` file holds the **whole answer**, so it can contain anything a session showed. The mod sends the files nowhere, and nothing deletes them; if you sync or commit that folder, ignore `logs/`. `$CLAUDE_CONFIG_DIR` replaces `~/.claude` when it is set. To read a day:
 

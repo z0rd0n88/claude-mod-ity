@@ -1,7 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Choices } from '../types'
+import type { Choices, RepoWork } from '../types'
+import { asksBack, folderOf, hasWork, IDLE, inRepo, noteCall, repoSteps } from './repo-steps'
 
 // The choices Claude's last answer offered, each one the exact text a click sends.
 const choices = atom({ plugin: 'next-action-hero', key: 'choices' } as const, [] as Choices)
@@ -9,6 +10,8 @@ const choices = atom({ plugin: 'next-action-hero', key: 'choices' } as const, []
 const shownFor = atom({ plugin: 'next-action-hero', key: 'turnId' } as const, '')
 // Set when this turn gave Desktop's next-step box its own buttons.
 const boxed = atom({ plugin: 'next-action-hero', key: 'boxed' } as const, false)
+// What this turn did that the repo can confirm, for the steps shown when the answer offers no choices.
+const work = atom({ plugin: 'next-action-hero', key: 'work' } as const, IDLE)
 
 const MAX = 8
 // A button shows its whole text, the exact prompt a click sends; a longer choice is never drawn.
@@ -348,7 +351,7 @@ function fraktur(text: string): string {
  * between concurrent sessions, and a day of replies could pass the 4 MiB write cap.
  * Not awaited: a slow write holds up neither the turn nor the click, and a failed one is reported in the transcript.
  */
-async function audit($: EngineInterface, kind: 'turn' | 'click', turnId: string, entry: Record<string, unknown>): Promise<void> {
+async function audit($: EngineInterface, kind: 'turn' | 'click' | 'steps', turnId: string, entry: Record<string, unknown>): Promise<void> {
   try {
     const home = (await $.env.get('HOME')) ?? (await $.env.get('USERPROFILE'))
     const dir = (await $.env.get('CLAUDE_CONFIG_DIR')) ?? (home ? `${home}/.claude` : undefined)
@@ -358,6 +361,57 @@ async function audit($: EngineInterface, kind: 'turn' | 'click', turnId: string,
     await $.fs.write(`${dir}/logs/next-action-hero/${at.slice(0, 10)}/${name}`, `${JSON.stringify({ at, kind, turnId, ...entry }, null, 2)}\n`)
   } catch (err) {
     $.ui.log(`next-action-hero: audit log not written: ${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
+const GIT_MS = 5_000
+// gh asks GitHub, so it gets longer. The band waits for neither: the steps appear when the checks finish.
+const GH_MS = 15_000
+
+/** Whether any file the turn edited is still uncommitted, in the repo that holds the last one. */
+async function isDirty($: EngineInterface, edited: readonly string[]): Promise<boolean> {
+  const top = await $.process.run(['git', '-C', folderOf(edited.at(-1)!), 'rev-parse', '--show-toplevel'], { timeoutMs: GIT_MS })
+  const root = top.stdout.trim()
+  const paths = top.exitCode === 0 && root ? inRepo(root, edited) : []
+  if (!paths.length) return false
+  const status = await $.process.run(['git', '-C', root, 'status', '--porcelain', '--', ...paths.map(p => `:(literal)${p}`)], { timeoutMs: GIT_MS })
+  return status.exitCode === 0 && status.stdout.trim() !== ''
+}
+
+/** Whether the branch the session's folder is on has no pull request. Never for the default branch, and never when gh is unsure. */
+async function lacksPr($: EngineInterface): Promise<boolean> {
+  const head = await $.process.run(['git', 'rev-parse', '--abbrev-ref', 'HEAD'], { timeoutMs: GIT_MS })
+  const branch = head.stdout.trim()
+  if (head.exitCode !== 0 || !branch || branch === 'HEAD') return false
+  const origin = await $.process.run(['git', 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], { timeoutMs: GIT_MS })
+  const isDefault = origin.exitCode === 0 ? origin.stdout.trim() === `origin/${branch}` : /^(?:main|master|trunk|develop)$/.test(branch)
+  if (isDefault) return false
+  const pr = await $.process.run(['gh', 'pr', 'view', '--json', 'state'], { timeoutMs: GH_MS })
+  return pr.exitCode !== 0 && /\bno (?:open )?pull requests? found\b/i.test(pr.stderr)
+}
+
+/**
+ * Fills an empty band with steps from the repo's state. Not awaited, so a slow git or gh holds up nothing; the steps appear only
+ * while the band still belongs to that turn and is still empty, so they never land on a prompt you have sent since.
+ */
+async function suggestFromRepo($: EngineInterface, turnId: string, done: RepoWork, log: boolean): Promise<void> {
+  try {
+    const failed = done.tests === 'failed'
+    const repo = {
+      isDirty: !failed && done.edited.length > 0 && (await isDirty($, done.edited)),
+      lacksPr: !failed && done.pushed && (await lacksPr($)),
+    }
+    const steps = repoSteps(done, repo)
+    if (!steps.length || (await read($, shownFor)) !== turnId) return
+    let isShown = false
+    await update($, choices, list => {
+      if (list.length) return list
+      isShown = true
+      return steps
+    })
+    if (isShown && log) void audit($, 'steps', turnId, { steps })
+  } catch (err) {
+    $.ui.log(`next-action-hero: repo steps not read: ${err instanceof Error ? err.message : String(err)}`)
   }
 }
 
@@ -376,6 +430,25 @@ async function choose($: EngineInterface, text: string, log: boolean): Promise<v
 
 export const register: Register = (on, options) => {
   const log = options.log === true
+  const readsRepo = options.repoSteps !== false
+
+  // What each call of the turn did: the files it edited, its test runs and pushes. A refused call did nothing.
+  on('tool.call', async ($, e, next) => {
+    const result = await next(e)
+    if (readsRepo && result.deny === undefined) {
+      const call = e as unknown as { tool: string; agentId?: string; file_path?: unknown; notebook_path?: unknown; command?: unknown }
+      const path = typeof call.file_path === 'string' ? call.file_path : typeof call.notebook_path === 'string' ? call.notebook_path : undefined
+      // A subagent's edits are the turn's too; its test runs and pushes are steps in its own work, not where the turn ended.
+      const command = call.agentId === undefined && typeof call.command === 'string' ? call.command : undefined
+      // The tool has run: a failure here must cost only the steps, never the call's result.
+      try {
+        await update($, work, w => noteCall(w, { tool: call.tool, path, command, failed: result.isError === true }))
+      } catch (err) {
+        $.ui.log(`next-action-hero: tool call not noted: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+    return result
+  })
 
   // Desktop's next-step box (the app's wrap_up tool) draws its own buttons when it has actions; the band yields to it.
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
@@ -386,17 +459,27 @@ export const register: Register = (on, options) => {
 
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
-      const list = e.reason === 'answer' && !(await read($, boxed)) ? findChoices(e.answer) : []
+      const isBoxed = await read($, boxed)
+      const list = e.reason === 'answer' && !isBoxed ? findChoices(e.answer) : []
+      const done = await read($, work)
       await update($, boxed, () => false)
+      await update($, work, () => IDLE)
       await update($, choices, () => list)
       await update($, shownFor, () => e.turnId)
       if (log && e.reason === 'answer') void audit($, 'turn', e.turnId, { answer: e.answer, choices: list })
+      // Only where the answer offers nothing and asks nothing, and Desktop's next-step box is not up.
+      if (readsRepo && e.reason === 'answer' && !isBoxed && !list.length && hasWork(done) && !asksBack(e.answer)) {
+        void suggestFromRepo($, e.turnId, done, log)
+      }
     }
     return next(e)
   })
 
   on('prompt.submit', async ($, e, next) => {
     await update($, choices, () => [])
+    // A new turn: steps still being read for the last one have nowhere to go.
+    await update($, shownFor, () => '')
+    await update($, work, () => IDLE)
     return next(e)
   })
 
