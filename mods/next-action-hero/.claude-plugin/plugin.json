@@ -13,6 +13,18 @@
       "title": "Log answers and clicks",
       "description": "Write every answer, in full, and every button click to logs/next-action-hero in the Claude config folder. Nothing deletes the files.",
       "default": false
+    },
+    "suggest": {
+      "type": "boolean",
+      "title": "Suggest a next step when Claude offers none",
+      "description": "When a reply gives no choices, Haiku reads that reply (only the answer text, no tool output) and suggests up to three next prompts, marked ✦. Each call uses your own Claude usage.",
+      "default": false
+    },
+    "suggestLimit": {
+      "type": "number",
+      "title": "Suggestions per session",
+      "description": "The most Haiku calls one session makes for suggestions. 0 means none.",
+      "default": 20
     }
   }
 }

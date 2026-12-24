@@ -110,7 +110,7 @@ The command is queued like a typed one, so a click mid-turn compacts when the tu
 
 Claude's replies often end in a choice: "Should I push it?", "Merge now, or wait for review?", "Which one: A, B or C?". next-action-hero reads the reply and puts those choices above the prompt as buttons. A click sends that text as your prompt; the transcript marks it as sent by the plugin, and `@file` mentions in it are not expanded.
 
-It works in the terminal and in the Claude Desktop Code tab. It reads the reply with plain pattern matching: no model call, no network, no cost. English only.
+It works in the terminal and in the Claude Desktop Code tab. It reads the reply with plain pattern matching: no model call, no network, no cost. English only. An optional setting, off by default, has Haiku suggest a next step when a reply offers no choice (see [Suggestions](#suggestions)).
 
 | The answer has | Buttons |
 |---|---|
@@ -154,6 +154,15 @@ To load it from a clone, set this in the `env` block of `~/.claude/settings.json
 "CLAUDE_CODE_PLUGIN_DIRS": "/path/to/claude-mod-ity/mods/next-action-hero"
 ```
 
+### Suggestions
+
+Off by default. Run `/plugin configure next-action-hero@claude-mod-ity` and turn on **Suggest a next step when Claude offers none**. Then, when a reply ends with no choice the mod can read, Haiku reads that reply and suggests up to three prompts to send next, such as "Run the tests". They arrive a second or two after the reply, each marked `✦`; in the terminal the band also says `✦ suggested by Haiku`. A click sends the prompt at once, like any other button, so **read a suggested button before you click it**.
+
+- Haiku sees only the text of Claude's last reply (its newest 8,000 characters), never tool output or files.
+- No call is made when Claude offered choices, when the reply ends on a question, when Desktop's next-step box has buttons, or for a subagent's reply.
+- Each call uses your own Claude usage. **Suggestions per session** caps the calls; the default is 20, and 0 turns them off.
+- A suggestion that would start like a command (`/`, `!`, `@`, `&`, `# `) or runs over 160 characters is dropped. If you type a prompt before Haiku answers, its suggestions are dropped too.
+
 ### Log
 
 Off by default. To check later whether the buttons fit, run `/plugin configure next-action-hero@claude-mod-ity` and turn on **Log answers and clicks**. Each answer and each click then gets its own file:
@@ -161,7 +170,10 @@ Off by default. To check later whether the buttons fit, run `/plugin configure n
 ```
 ~/.claude/logs/next-action-hero/<UTC day>/<HHMMSS.mmm>-<turn id>-turn.json
 ~/.claude/logs/next-action-hero/<UTC day>/<HHMMSS.mmm>-<turn id>-click.json
+~/.claude/logs/next-action-hero/<UTC day>/<HHMMSS.mmm>-<turn id>-suggest.json
 ```
+
+A `suggest` file holds Haiku's suggestions for that turn, and a click on one has `"suggested": true`.
 
 A `turn` file holds the **whole answer**, so it can contain anything a session showed. The mod sends the files nowhere, and nothing deletes them; if you sync or commit that folder, ignore `logs/`. `$CLAUDE_CONFIG_DIR` replaces `~/.claude` when it is set. To read a day:
 
