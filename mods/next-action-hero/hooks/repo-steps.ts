@@ -39,19 +39,30 @@ function commands(line: string): string[] {
 
 export const isTestRun = (command: string): boolean => commands(command).some(c => TEST.test(c))
 
+/** A test command piped into another (`npm test 2>&1 | tail`): without pipefail the exit code is the last command's, not the tests'. */
+export function isPipedTestRun(command: string): boolean {
+  if (/\bpipefail\b/.test(command)) return false
+  const parts = command.split(/(&&|\|\||\|&?|[;\n])/)
+  return parts.some((c, i) => i % 2 === 0 && /^\|&?$/.test(parts[i + 1] ?? '') && commands(c).some(t => TEST.test(t)))
+}
+
 /** A push that leaves a branch on the remote. A delete, a dry run and a tag push do not. */
 export const isPush = (command: string): boolean =>
   commands(command).some(c => /^git\s+(?:-\S+\s+(?:\S+\s+)?)*push\b/.test(c) && !/\s(?:--delete|-d|--dry-run|-n|--tags)(?=\s|$)|\s:\S/.test(c))
 
-/** What one tool call adds to the turn's record. Tests: the last run decides, so a fix that reruns them clears the failure. */
+/**
+ * What one tool call adds to the turn's record. Tests: the last run decides, so a fix that reruns them clears the failure. A piped
+ * run says nothing either way: it keeps an earlier failure and otherwise leaves the outcome unknown. A failed edit changed nothing.
+ */
 export function noteCall(work: RepoWork, call: { tool: string; path?: string; command?: string; failed: boolean }): RepoWork {
   if (call.path && /^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(call.tool)) {
-    if (work.edited.includes(call.path) || work.edited.length >= MAX_EDITED) return work
+    if (call.failed || work.edited.includes(call.path) || work.edited.length >= MAX_EDITED) return work
     return { ...work, edited: [...work.edited, call.path] }
   }
   if (call.tool !== 'Bash' || !call.command) return work
   let next = work
-  if (isTestRun(call.command)) next = { ...next, tests: call.failed ? 'failed' : 'passed' }
+  if (isPipedTestRun(call.command)) next = { ...next, tests: work.tests === 'failed' ? 'failed' : 'unknown' }
+  else if (isTestRun(call.command)) next = { ...next, tests: call.failed ? 'failed' : 'passed' }
   if (!call.failed && isPush(call.command)) next = { ...next, pushed: true }
   return next
 }
@@ -67,14 +78,14 @@ export function inRepo(top: string, paths: readonly string[]): string[] {
   return paths.map(p => p.replace(/\\/g, '/')).filter(p => p.startsWith(root)).map(p => p.slice(root.length))
 }
 
-/** The folder a file sits in, for `git -C`. */
-export const folderOf = (path: string): string => path.replace(/[\\/][^\\/]*$/, '') || '/'
-
-/** At most two steps. Failing tests come first and alone: committing or opening a PR on top of them is the wrong next move. */
+/**
+ * At most two steps. Failing tests come first and alone: committing or opening a PR on top of them is the wrong next move. Tests
+ * of unknown outcome allow no commit either.
+ */
 export function repoSteps(work: RepoWork, repo: { isDirty: boolean; lacksPr: boolean }): string[] {
   if (work.tests === 'failed') return [STEPS.fix]
   const steps: string[] = []
-  if (repo.isDirty) steps.push(STEPS.commit)
+  if (repo.isDirty && work.tests !== 'unknown') steps.push(STEPS.commit)
   if (repo.lacksPr) steps.push(STEPS.pr)
   return steps
 }

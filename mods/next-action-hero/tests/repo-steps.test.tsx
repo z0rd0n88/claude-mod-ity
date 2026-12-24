@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { asksBack, inRepo, isPush, isTestRun, noteCall, IDLE, repoSteps } from '../hooks/repo-steps'
+import { waitsOnYou } from '../hooks/register'
+import { asksBack, inRepo, isPipedTestRun, isPush, isTestRun, noteCall, IDLE, repoSteps } from '../hooks/repo-steps'
 
 const BAND = {
   plugin: 'next-action-hero',
@@ -51,6 +52,34 @@ describe('which signals count', () => {
     expect(noteCall(w, { tool: 'Bash', command: 'git push', failed: false }).pushed).toBe(true)
   })
 
+  test('a test run piped into another command has no outcome of its own, unless pipefail is set', () => {
+    for (const c of ['npm test 2>&1 | tail -30', 'npm run test:unit 2>&1 | tail -20', 'cd web && pnpm test | tee test.log', 'pytest -q |& tail']) {
+      expect([c, isPipedTestRun(c)]).toEqual([c, true])
+    }
+    for (const c of ['npm test', 'set -o pipefail; npm test 2>&1 | tail', 'cat log | grep FAIL', 'npm test || echo failed', 'git log | head']) {
+      expect([c, isPipedTestRun(c)]).toEqual([c, false])
+    }
+  })
+
+  test('a piped test run neither passes nor clears an earlier failure', () => {
+    // The review's case: 3 failures, but tail exits 0.
+    expect(noteCall(IDLE, { tool: 'Bash', command: 'npm test 2>&1 | tail -30', failed: false }).tests).toBe('unknown')
+    const failing = noteCall(IDLE, { tool: 'Bash', command: 'npm test', failed: true })
+    expect(noteCall(failing, { tool: 'Bash', command: 'npm test 2>&1 | tail -30', failed: false }).tests).toBe('failed')
+    const unknown = noteCall(IDLE, { tool: 'Bash', command: 'npm test | tail', failed: false })
+    expect(noteCall(unknown, { tool: 'Bash', command: 'npm test', failed: false }).tests).toBe('passed')
+  })
+
+  test('a failed or refused edit is not an edit', () => {
+    expect(noteCall(IDLE, { tool: 'Edit', path: '/r/a.ts', failed: true }).edited).toEqual([])
+    expect(noteCall(IDLE, { tool: 'Write', path: '/r/a.ts', failed: true }).edited).toEqual([])
+  })
+
+  test('tests of unknown outcome allow no commit', () => {
+    expect(repoSteps({ ...IDLE, tests: 'unknown' }, { isDirty: true, lacksPr: false })).toEqual([])
+    expect(repoSteps({ ...IDLE, tests: 'unknown' }, { isDirty: true, lacksPr: true })).toEqual(['Open a pull request'])
+  })
+
   test('failing tests come alone; otherwise commit, then the pull request', () => {
     expect(repoSteps({ ...IDLE, tests: 'failed' }, { isDirty: true, lacksPr: true })).toEqual(['Fix the failing tests'])
     expect(repoSteps({ ...IDLE, tests: 'passed' }, { isDirty: true, lacksPr: true })).toEqual(['Commit these changes', 'Open a pull request'])
@@ -61,6 +90,16 @@ describe('which signals count', () => {
     expect(asksBack('Renamed it. What should the new flag be called?')).toBe(true)
     expect(asksBack('Is that the one you meant?**')).toBe(true)
     expect(asksBack('Renamed it. Tests pass.')).toBe(false)
+  })
+
+  test('an answer whose Next: step needs your words, or that asks you to let it know which, waits on you', () => {
+    expect(waitsOnYou('Edited config.ts. Next: paste the output of `npm run dev` so I can see the error.')).toBe(true)
+    expect(waitsOnYou('Let me know which region you want and I’ll finish the config.')).toBe(true)
+    expect(waitsOnYou('Edited config.ts.\n\n**Next:** give me the API host.')).toBe(true)
+    expect(waitsOnYou('Done with the schema.\n\nLet me know if the names work for you.')).toBe(true)
+    expect(waitsOnYou('Fixed the off-by-one in the parser.')).toBe(false)
+    expect(waitsOnYou('Merged.\n\nNext: run the migration on staging.')).toBe(false)
+    expect(waitsOnYou('Let me know which region you want.\n\nUpdated: the config now reads the region from the env.')).toBe(false)
   })
 
   test('only the edited files inside the repo are checked, by their path in it', () => {
@@ -112,8 +151,11 @@ describe('the band with repo steps', () => {
     await $.turn.complete(turn('Fixed the off-by-one in the parser.'))
     await settle()
 
-    expect(calls.some(c => c.includes(':(literal)src/a.ts'))).toBe(true)
+    expect(calls.some(c => c.includes(':(top,literal)src/a.ts'))).toBe(true)
     const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    // Marked as the mod's own step; the click sends the plain text.
+    expect(await band.find({ type: 'Button', key: 'choice-0', text: '⎇ ℭ𝔬𝔪𝔪𝔦𝔱 𝔱𝔥𝔢𝔰𝔢 𝔠𝔥𝔞𝔫𝔤𝔢𝔰' })).toBeDefined()
+    expect(await band.find({ type: 'Text', text: 'from the repo' })).toBeDefined()
     await band.press({ key: 'choice-0' })
     for (let i = 0; i < 50 && !sent.length; i++) await Promise.resolve()
     await band.unmount()
@@ -204,6 +246,9 @@ describe('the band with repo steps', () => {
     await settle()
     const offered = await $.ui.mount({ ...BAND, surface: 'desktop' })
     expect(await offered.find({ type: 'Button', key: 'choice-2' })).toBeUndefined()
+    // Claude's own offer carries no mark.
+    expect(await offered.find({ type: 'Button', key: 'choice-0', text: '𝔜𝔢𝔰' })).toBeDefined()
+    expect(await offered.find({ type: 'Text', text: 'from the repo' })).toBeUndefined()
     await offered.press({ key: 'choice-0' })
     for (let i = 0; i < 50 && !sent.length; i++) await Promise.resolve()
     await offered.unmount()
@@ -291,5 +336,106 @@ describe('the band with repo steps', () => {
     const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
     expect(await band.find({ type: 'Button' })).toBeUndefined()
     await band.unmount()
+  })
+
+  test('git status runs only in the session’s repo, without optional locks or fsmonitor', async ($, on) => {
+    const calls: string[] = []
+    on('turn.complete', () => ({ text: '' }))
+    on('tool.call', () => passed())
+    on('process.run', (_, e) => {
+      const argv = JSON.stringify(e)
+      calls.push(argv)
+      if (argv.includes('--show-toplevel')) return ran('/repo\n')
+      if (argv.includes('status')) return ran(' M a.ts\n')
+      return ran('', 1)
+    })
+
+    // The review's case: an extracted archive outside the session's folder, with a .git of its own.
+    await $.tool.call({ tool: 'Edit', file_path: '/tmp/vendor-dump/lib/x.js', old_string: 'a', new_string: 'b' })
+    await $.turn.complete(turn('Patched the vendored lib.'))
+    await settle()
+    expect(calls.some(c => c.includes('"-C"') || c.includes('vendor-dump'))).toBe(false)
+    expect(calls.some(c => c.includes('"status"'))).toBe(false)
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await band.find({ type: 'Button' })).toBeUndefined()
+    await band.unmount()
+
+    await $.tool.call({ tool: 'Edit', file_path: '/repo/a.ts', old_string: 'a', new_string: 'b' })
+    await $.turn.complete(turn('Fixed it.', 't2'))
+    await settle()
+    const status = JSON.stringify(['git', '--no-optional-locks', '-c', 'core.fsmonitor=false', 'status', '--porcelain', '--ignore-submodules=all', '--', ':(top,literal)a.ts'])
+    expect(calls.some(c => c.includes(status))).toBe(true)
+  })
+
+  test('a piped test run after an edit does not offer to commit', async ($, on) => {
+    const calls: string[] = []
+    on('turn.complete', () => ({ text: '' }))
+    on('tool.call', () => passed())
+    on('process.run', (_, e) => {
+      calls.push(JSON.stringify(e))
+      return JSON.stringify(e).includes('--show-toplevel') ? ran('/repo\n') : ran(' M src/a.ts\n')
+    })
+
+    await $.tool.call({ tool: 'Edit', file_path: '/repo/src/a.ts', old_string: 'a', new_string: 'b' })
+    await $.tool.call({ tool: 'Bash', command: 'npm test 2>&1 | tail -30' })
+    await $.turn.complete(turn('Updated the parser; a few snapshot tests still need updating.'))
+    await settle()
+
+    expect(calls).toEqual([])
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await band.find({ type: 'Button' })).toBeUndefined()
+    await band.unmount()
+  })
+
+  test('a piped rerun keeps the earlier failure', async ($, on) => {
+    const sent: string[] = []
+    on('turn.complete', () => ({ text: '' }))
+    on('tool.call', (_, e) => ((e as { command?: string }).command === 'npm test' ? failed() : passed()))
+    on('prompt.submit', (_, e) => {
+      sent.push(e.text)
+      return { text: e.text }
+    })
+
+    await $.tool.call({ tool: 'Bash', command: 'npm test' })
+    await $.tool.call({ tool: 'Bash', command: 'npm test 2>&1 | tail -20' })
+    await $.turn.complete(turn('I changed the parser.'))
+    await settle()
+
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await band.press({ key: 'choice-0' })
+    for (let i = 0; i < 50 && !sent.length; i++) await Promise.resolve()
+    await band.unmount()
+    expect(sent).toEqual(['Fix the failing tests'])
+  })
+
+  test('a failed edit over your own uncommitted work offers no commit', async ($, on) => {
+    on('turn.complete', () => ({ text: '' }))
+    on('tool.call', () => ({ result: 'old_string not found', isError: true as const }))
+    // git still shows a.ts changed: the user's own work.
+    on('process.run', (_, e) => (JSON.stringify(e).includes('--show-toplevel') ? ran('/repo\n') : ran(' M a.ts\n')))
+
+    await $.tool.call({ tool: 'Edit', file_path: '/repo/a.ts', old_string: 'a', new_string: 'b' })
+    await $.turn.complete(turn('I couldn’t apply that change; the function was already renamed.'))
+    await settle()
+
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await band.find({ type: 'Button' })).toBeUndefined()
+    await band.unmount()
+  })
+
+  test('no steps while Claude waits on your words', async ($, on) => {
+    on('turn.complete', () => ({ text: '' }))
+    on('tool.call', () => passed())
+    on('process.run', (_, e) => (JSON.stringify(e).includes('--show-toplevel') ? ran('/repo\n') : ran(' M config.ts\n')))
+
+    const answers = ['Edited config.ts. Next: paste the output of `npm run dev` so I can see the error.', 'Let me know which region you want and I’ll finish the config.']
+    for (const [i, answer] of answers.entries()) {
+      await $.tool.call({ tool: 'Edit', file_path: '/repo/config.ts', old_string: 'a', new_string: 'b' })
+      await $.turn.complete(turn(answer, `t${i}`))
+      await settle()
+      const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+      expect([answer, await band.find({ type: 'Button' })]).toEqual([answer, undefined])
+      await band.unmount()
+    }
   })
 })

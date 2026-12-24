@@ -1,11 +1,13 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Choices, RepoWork } from '../types'
-import { asksBack, folderOf, hasWork, IDLE, inRepo, noteCall, repoSteps } from './repo-steps'
+import type { Choices, ChoiceSource, RepoWork } from '../types'
+import { asksBack, hasWork, IDLE, inRepo, noteCall, repoSteps } from './repo-steps'
 
 // The choices Claude's last answer offered, each one the exact text a click sends.
 const choices = atom({ plugin: 'next-action-hero', key: 'choices' } as const, [] as Choices)
+// Who put them there: Claude's reply, or the mod's own repo steps, which the band marks as such.
+const source = atom({ plugin: 'next-action-hero', key: 'source' } as const, 'claude' as ChoiceSource)
 // The turn those choices came from, so a click's log entry names the reply it answered.
 const shownFor = atom({ plugin: 'next-action-hero', key: 'turnId' } as const, '')
 // Set when this turn gave Desktop's next-step box its own buttons.
@@ -334,6 +336,20 @@ export function findChoices(answer: string): string[] {
   return out.length || bare.length !== 1 ? out : bare[0]!
 }
 
+/**
+ * Whether an answer that offers no choices still waits on the reader's own words: it closes on a question, its last Next: step needs
+ * them ("Next: paste the output"), or its last paragraph asks them to say ("Let me know which region you want").
+ */
+export function waitsOnYou(answer: string): boolean {
+  if (asksBack(answer)) return true
+  const steps = answer.split('\n').flatMap(l => sentences(plain(l)).flatMap(s => NEXT.exec(s)?.[1] ?? []))
+  const last = answer.trim().split(/\n[ \t]*\n/).at(-1) ?? ''
+  return NEXT_NEEDS_YOU.test(steps.at(-1) ?? '') || /\blet me know (?:which|what|if|whether)\b/i.test(plain(last))
+}
+
+// The mark a choice the mod added carries in its drawn label. The text a click sends never has it.
+const MARK: Record<ChoiceSource, string> = { claude: '', repo: '⎇ ' }
+
 // The band's labels use the same Fraktur letters as the GH and Compact buttons.
 // Fraktur capitals C H I R Z sit in the letterlike block, not in the gaps of U+1D504..
 const CAPITAL_GAPS: Record<string, string> = { C: 'ℭ', H: 'ℌ', I: 'ℑ', R: 'ℜ', Z: 'ℨ' }
@@ -368,13 +384,20 @@ const GIT_MS = 5_000
 // gh asks GitHub, so it gets longer. The band waits for neither: the steps appear when the checks finish.
 const GH_MS = 15_000
 
-/** Whether any file the turn edited is still uncommitted, in the repo that holds the last one. */
+/**
+ * Whether any file the turn edited is still uncommitted in the session's own repo, the one its folder is in. git never runs in another
+ * folder: a repo's own config can name programs that git status runs (core.fsmonitor, filters), and only the session's folder was
+ * trusted. No optional locks, so the check never holds index.lock against Claude's next git add or commit.
+ */
 async function isDirty($: EngineInterface, edited: readonly string[]): Promise<boolean> {
-  const top = await $.process.run(['git', '-C', folderOf(edited.at(-1)!), 'rev-parse', '--show-toplevel'], { timeoutMs: GIT_MS })
+  const top = await $.process.run(['git', 'rev-parse', '--show-toplevel'], { timeoutMs: GIT_MS })
   const root = top.stdout.trim()
   const paths = top.exitCode === 0 && root ? inRepo(root, edited) : []
   if (!paths.length) return false
-  const status = await $.process.run(['git', '-C', root, 'status', '--porcelain', '--', ...paths.map(p => `:(literal)${p}`)], { timeoutMs: GIT_MS })
+  const status = await $.process.run(
+    ['git', '--no-optional-locks', '-c', 'core.fsmonitor=false', 'status', '--porcelain', '--ignore-submodules=all', '--', ...paths.map(p => `:(top,literal)${p}`)],
+    { timeoutMs: GIT_MS },
+  )
   return status.exitCode === 0 && status.stdout.trim() !== ''
 }
 
@@ -398,7 +421,7 @@ async function suggestFromRepo($: EngineInterface, turnId: string, done: RepoWor
   try {
     const failed = done.tests === 'failed'
     const repo = {
-      isDirty: !failed && done.edited.length > 0 && (await isDirty($, done.edited)),
+      isDirty: !failed && done.tests !== 'unknown' && done.edited.length > 0 && (await isDirty($, done.edited)),
       lacksPr: !failed && done.pushed && (await lacksPr($)),
     }
     const steps = repoSteps(done, repo)
@@ -409,7 +432,9 @@ async function suggestFromRepo($: EngineInterface, turnId: string, done: RepoWor
       isShown = true
       return steps
     })
-    if (isShown && log) void audit($, 'steps', turnId, { steps })
+    if (!isShown) return
+    await update($, source, () => 'repo')
+    if (log) void audit($, 'steps', turnId, { steps })
   } catch (err) {
     $.ui.log(`next-action-hero: repo steps not read: ${err instanceof Error ? err.message : String(err)}`)
   }
@@ -417,6 +442,7 @@ async function suggestFromRepo($: EngineInterface, turnId: string, done: RepoWor
 
 async function choose($: EngineInterface, text: string, log: boolean): Promise<void> {
   const turnId = await read($, shownFor)
+  const from = await read($, source)
   // The press that empties the list is the one that sends; a second press before the redraw finds nothing to claim.
   let shown: Choices = []
   await update($, choices, list => {
@@ -424,7 +450,7 @@ async function choose($: EngineInterface, text: string, log: boolean): Promise<v
     return list.includes(text) ? [] : list
   })
   if (!shown.includes(text)) return
-  if (log) void audit($, 'click', turnId, { picked: text, choices: shown })
+  if (log) void audit($, 'click', turnId, { picked: text, choices: shown, source: from })
   await $.prompt.submit({ text, asUser: true })
 }
 
@@ -464,11 +490,12 @@ export const register: Register = (on, options) => {
       const done = await read($, work)
       await update($, boxed, () => false)
       await update($, work, () => IDLE)
+      await update($, source, () => 'claude')
       await update($, choices, () => list)
       await update($, shownFor, () => e.turnId)
       if (log && e.reason === 'answer') void audit($, 'turn', e.turnId, { answer: e.answer, choices: list })
       // Only where the answer offers nothing and asks nothing, and Desktop's next-step box is not up.
-      if (readsRepo && e.reason === 'answer' && !isBoxed && !list.length && hasWork(done) && !asksBack(e.answer)) {
+      if (readsRepo && e.reason === 'answer' && !isBoxed && !list.length && hasWork(done) && !waitsOnYou(e.answer)) {
         void suggestFromRepo($, e.turnId, done, log)
       }
     }
@@ -487,14 +514,16 @@ export const register: Register = (on, options) => {
     const below = await next(e)
     const list = await read($, choices)
     if (!list.length || e.props.hasSurvey || e.props.isWorking) return below
+    const from = await read($, source)
     const { Box, Button, Text } = $.ui.resolve(e)
     return (
       <Box flexDirection="column">
         <Box flexWrap="wrap" gap={1}>
           {list.map((c, i) => (
-            // Only the label is Fraktur; the click sends the plain choice.
-            <Button key={`choice-${i}`} label={fraktur(c)} onPress={() => void choose($, c, log)} />
+            // Only the label is Fraktur and marked; the click sends the plain choice.
+            <Button key={`choice-${i}`} label={`${MARK[from]}${fraktur(c)}`} onPress={() => void choose($, c, log)} />
           ))}
+          {from === 'repo' && <Text dimColor>from the repo</Text>}
           {/* The terminal draws buttons as [ label ] with no sign they take focus. */}
           {e.surface === 'terminal' && <Text dimColor>ctrl+x tab to pick</Text>}
         </Box>

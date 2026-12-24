@@ -1,11 +1,15 @@
 export type Choices = readonly string[]
 
 // What the current turn did that the repo can confirm: files it edited, how its last test run went, whether it pushed.
-export type RepoWork = { edited: readonly string[]; tests: 'none' | 'passed' | 'failed'; pushed: boolean }
+// 'unknown': the last run was piped (`npm test | tail`), so its exit code is the pipe's, not the tests'.
+export type RepoWork = { edited: readonly string[]; tests: 'none' | 'passed' | 'failed' | 'unknown'; pushed: boolean }
+
+// Where the band's choices came from: Claude's reply, or the mod's own repo steps. Only the drawn label shows it.
+export type ChoiceSource = 'claude' | 'repo'
 
 declare module 'claude-code' {
   interface PluginState {
-    'next-action-hero': { choices: Choices; turnId: string; boxed: boolean; work: RepoWork }
+    'next-action-hero': { choices: Choices; source: ChoiceSource; turnId: string; boxed: boolean; work: RepoWork }
   }
 
   interface McpToolInputs {
