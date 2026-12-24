@@ -11,7 +11,7 @@ export type Choice = Why & { text: string }
 
 declare module 'claude-code' {
   interface PluginState {
-    'next-action-hero': { choices: Choices; reasons: readonly Why[]; focused: string; turnId: string; boxed: boolean }
+    'next-action-hero': { choices: Choices; reasons: readonly Choice[]; focused: string; turnId: string; boxed: boolean }
   }
 
   interface McpToolInputs {

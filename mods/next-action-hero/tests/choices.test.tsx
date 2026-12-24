@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { describeWhy, explainChoices, findChoices } from '../hooks/register'
+import { describeWhy, explainChoices, findChoices, whyFocused } from '../hooks/register'
 
 const BAND = {
   plugin: 'next-action-hero',
@@ -563,6 +563,35 @@ describe('explainChoices', () => {
   test('reads as one line for the band', () => {
     expect(describeWhy({ rule: 'yes-no', source: 'Should I push it?' })).toBe('from a yes/no question: "Should I push it?"')
     expect(describeWhy({ rule: 'list', source: 'Patch the parser', ask: 'Which one?' })).toBe('from a list ("Which one?"): "Patch the parser"')
+  })
+
+  describe('the focused button finds its reason by its text, not its place', () => {
+    const asked = explainChoices('The fix is ready on the branch. Should I push it?')
+
+    test('each button gets its own reason', () => {
+      expect(whyFocused(['Yes', 'No'], asked, 'choice-1')).toBe('from a yes/no question: "Should I push it?"')
+      // The same reasons in another order still go to the right buttons.
+      const listed = explainChoices('I found two ways to fix it.\n\n1. Patch the parser\n2. Rewrite the lexer\n\nWhich one would you like?')
+      expect(whyFocused(['Rewrite the lexer', 'Patch the parser'], listed, 'choice-0')).toBe('from a list ("Which one would you like?"): "Rewrite the lexer"')
+    })
+
+    test('a later list of the same size from another source shows no reason', () => {
+      // Claude asked yes/no; the click on Yes emptied the list, then two repo steps filled it.
+      expect(whyFocused(['Commit the changes', 'Run the tests'], asked, 'choice-0')).toBe(undefined)
+      expect(whyFocused(['Commit the changes', 'Run the tests'], asked, 'choice-1')).toBe(undefined)
+    })
+
+    test('a button added beside the found ones shows no reason, and the found ones keep theirs', () => {
+      expect(whyFocused(['Yes', 'No', 'Commit the changes'], asked, 'choice-2')).toBe(undefined)
+      expect(whyFocused(['Yes', 'No', 'Commit the changes'], asked, 'choice-0')).toBe('from a yes/no question: "Should I push it?"')
+    })
+
+    test('no line off our buttons or past the end of the list', () => {
+      expect(whyFocused(['Yes', 'No'], asked, '')).toBe(undefined)
+      expect(whyFocused(['Yes', 'No'], asked, 'toggle')).toBe(undefined)
+      expect(whyFocused(['Yes', 'No'], asked, 'choice-2')).toBe(undefined)
+      expect(whyFocused([], asked, 'choice-0')).toBe(undefined)
+    })
   })
 })
 

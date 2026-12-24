@@ -5,8 +5,8 @@ import type { Choice, Choices, Rule, Why } from '../types'
 
 // The choices Claude's last answer offered, each one the exact text a click sends.
 const choices = atom({ plugin: 'next-action-hero', key: 'choices' } as const, [] as Choices)
-// Why each of them was shown, in the same order: the rule and the sentence it came from.
-const reasons = atom({ plugin: 'next-action-hero', key: 'reasons' } as const, [] as readonly Why[])
+// Why each of them was shown: the rule and the sentence it came from, kept with the text of its button.
+const reasons = atom({ plugin: 'next-action-hero', key: 'reasons' } as const, [] as readonly Choice[])
 // The key of the band Button the terminal's focus ring is on, or '' when it is on none of ours.
 const focused = atom({ plugin: 'next-action-hero', key: 'focused' } as const, '')
 // The turn those choices came from, so a click's log entry names the reply it answered.
@@ -419,10 +419,14 @@ async function audit($: EngineInterface, kind: 'turn' | 'click', turnId: string,
   }
 }
 
-/** The why line for the focused Button, when the ring is on one of ours and its reason belongs to this list. */
-function whyFocused(list: Choices, why: readonly Why[], key: string): string | undefined {
+/**
+ * The why line for the focused Button, when the ring is on one of ours. A reason is matched by its button's text,
+ * never by position, so a later list from another source shows no line rather than another button's reason.
+ */
+export function whyFocused(list: Choices, why: readonly Choice[], key: string): string | undefined {
   const i = /^choice-(\d+)$/.exec(key)?.[1]
-  const w = i === undefined || why.length !== list.length ? undefined : why[Number(i)]
+  const text = i === undefined ? undefined : list[Number(i)]
+  const w = text === undefined ? undefined : why.find(r => r.text === text)
   return w && describeWhy(w)
 }
 
@@ -455,7 +459,7 @@ export const register: Register = (on, options) => {
       const list = offered.map(c => c.text)
       await update($, boxed, () => false)
       await update($, focused, () => '')
-      await update($, reasons, () => offered.map(({ text: _, ...w }) => w))
+      await update($, reasons, () => offered)
       await update($, choices, () => list)
       await update($, shownFor, () => e.turnId)
       if (log && e.reason === 'answer') void audit($, 'turn', e.turnId, { answer: e.answer, choices: list })
