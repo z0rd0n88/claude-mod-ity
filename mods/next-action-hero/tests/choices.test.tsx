@@ -524,14 +524,35 @@ describe('boxCovers', () => {
   test('the same words match whatever the case, punctuation, plurals and filler', () => {
     expect(boxCovers('merge', ['Merge it'])).toBe(true)
     expect(boxCovers('Patch the parser', ['Yes, patch parser.'])).toBe(true)
-    expect(boxCovers('Start with #1042', ['#1042'])).toBe(true)
     expect(boxCovers('Run test', ['Run tests'])).toBe(true)
     expect(boxCovers('keep', ['Keep'])).toBe(true)
   })
 
-  test('a two-word choice matches a box button one word longer or shorter', () => {
+  test('a box button one word longer or shorter matches only when that word changes nothing', () => {
     expect(boxCovers('Run tests', ['Run tests first'])).toBe(true)
-    expect(boxCovers('Rewrite the whole lexer', ['Rewrite lexer'])).toBe(true)
+    expect(boxCovers('Merge', ['Merge now'])).toBe(true)
+    expect(boxCovers('Try again', ['Try'])).toBe(true)
+    expect(boxCovers('Commit the fix', ['Commit the fix and push'])).toBe(false)
+    expect(boxCovers('Run the tests', ['Run the tests and deploy'])).toBe(false)
+    expect(boxCovers('Delete the branch', ['Delete the remote branch'])).toBe(false)
+    expect(boxCovers('Push to main', ['Push to main and tag'])).toBe(false)
+    expect(boxCovers('Rewrite the whole lexer', ['Rewrite lexer'])).toBe(false)
+  })
+
+  test('an option letter and the verbs start, go and with are words that count', () => {
+    expect(boxCovers('Use plan A', ['Use plan B'])).toBe(false)
+    expect(boxCovers('A', ['Rebase'])).toBe(false)
+    expect(boxCovers('A', ['Merge'])).toBe(false)
+    expect(boxCovers('Start the dev server', ['Kill the dev server'])).toBe(false)
+    expect(boxCovers('Go with A', ['Rebase'])).toBe(false)
+    expect(boxCovers('Start with #1042', ['#1042'])).toBe(false)
+  })
+
+  test('a choice that is all filler is covered only by a button with the same words', () => {
+    expect(boxCovers('Start', ['Merge'])).toBe(false)
+    expect(boxCovers('Yes please', ['Merge'])).toBe(false)
+    expect(boxCovers('Yes please', ['Yes, please'])).toBe(true)
+    expect(boxCovers('Sure', ['Ok'])).toBe(false)
   })
 
   test('a different action is not covered', () => {
@@ -545,6 +566,17 @@ describe('boxCovers', () => {
     expect(boxCovers('Push', ['Don’t push'])).toBe(false)
     expect(boxCovers('Skip the tests', ['Run the tests'])).toBe(false)
     expect(boxCovers('Don’t push', ["Don't push yet"])).toBe(true)
+  })
+
+  test('beside a box, a reply keeps every choice the box lacks', () => {
+    const shown = (answer: string, box: string[]) => findChoices(answer).filter(c => !boxCovers(c, box))
+    expect(shown('Should I commit the fix, or commit the fix and push?', ['Commit the fix and push'])).toEqual(['Commit the fix'])
+    expect(shown('Should I run the tests, or run the tests and deploy?', ['Run the tests and deploy'])).toEqual(['Run the tests'])
+    expect(shown('Which one should I do?\n1. Delete the branch\n2. Delete the remote branch', ['Delete the remote branch'])).toEqual(['Delete the branch'])
+    expect(shown('Which approach should I take?\n- Use plan A\n- Use plan B', ['Use plan B'])).toEqual(['Use plan A'])
+    expect(shown('Pick one: A, B or C.', ['Merge'])).toEqual(['A', 'B', 'C'])
+    expect(shown('Which should I do?\n- Start the dev server\n- Kill the dev server', ['Kill the dev server'])).toEqual(['Start the dev server'])
+    expect(shown('Which should I do?\n- Start\n- Wait', ['Wait'])).toEqual(['Start'])
   })
 
   test('a box with no readable labels covers nothing it cannot see', () => {

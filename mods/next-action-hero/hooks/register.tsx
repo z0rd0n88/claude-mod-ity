@@ -335,8 +335,11 @@ export function findChoices(answer: string): string[] {
 
 // Replies that name no choice. Beside the box they answer the same ask with less, so they never show there.
 const GENERIC = new Set(['yes', 'no', 'done', 'go ahead', 'it worked', 'it didnt work'])
-// Words that change nothing about what a button does: "Merge it" is "merge", "Yes, patch the parser" is "patch parser".
-const FILLER = new Set(['a', 'an', 'the', 'it', 'this', 'that', 'these', 'those', 'them', 'me', 'please', 'now', 'yes', 'ok', 'okay', 'sure', 'go', 'ahead', 'just', 'and', 'with', 'start'])
+// Words that cannot name an action: "Merge it" is "merge", "Yes, patch the parser" is "patch parser". "a" is an option's letter, and
+// "start", "go", "with" and "and" say what is done, so they stay.
+const FILLER = new Set(['an', 'the', 'it', 'this', 'that', 'these', 'those', 'them', 'me', 'please', 'just', 'ok', 'okay', 'sure'])
+// The only words one button may have over the other and still do the same: "Run tests first" is "Run tests".
+const HARMLESS = new Set(['first', 'now', 'yet', 'again', 'here', 'then', 'too'])
 // A word that turns an action around: "Don't push" is not "push".
 const NEGATION = /^(?:no|not|dont|never|skip|hold|cancel|stop|without)$/
 
@@ -350,30 +353,32 @@ function words(text: string): string[] {
     .filter(Boolean)
 }
 
-// The words that say what a button does, with a plural's "s" dropped so "test" meets "tests".
+// The words that say what a button does, with a leading "yes" and a plural's "s" dropped so "test" meets "tests".
 function meaning(text: string): string[] {
   return words(text)
-    .filter(w => !FILLER.has(w))
+    .filter((w, i) => !FILLER.has(w) && !(i === 0 && w === 'yes'))
     .map(w => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w))
 }
 
 /**
  * Whether one of the box's buttons already does what this choice does. Exact once case, punctuation and filler words are
- * set aside, or the same words but one: "Patch the parser" is "Patch parser" and "Run tests" is "Run tests first", but
- * "Commit" is not "Commit and push" and "Push" is never "Don't push".
+ * set aside, or one word over that changes nothing: "Patch the parser" is "Patch parser" and "Run tests" is "Run tests first",
+ * but "Commit the fix" is not "Commit the fix and push" and "Push" is never "Don't push". A choice that is all filler
+ * ("Yes please") is covered only by a button with the same words.
  */
 export function boxCovers(choice: string, actions: Choices): boolean {
   if (GENERIC.has(words(choice).join(' '))) return true
   const mine = meaning(choice)
-  if (!mine.length) return true
   return actions.some(action => {
     const theirs = meaning(action)
-    if (!theirs.length) return false
+    if (!mine.length || !theirs.length) {
+      const exact = words(choice).join(' ')
+      return exact !== '' && exact === words(action).join(' ')
+    }
     if (mine.some(w => NEGATION.test(w)) !== theirs.some(w => NEGATION.test(w))) return false
     const [small, big] = mine.length <= theirs.length ? [mine, theirs] : [theirs, mine]
-    // One word over is close enough only when the shorter has two: "Commit" is not "Commit and push".
-    const slack = small.length >= 2 ? 1 : 0
-    return big.length - small.length <= slack && small.every(w => big.includes(w))
+    if (big.length - small.length > 1 || !small.every(w => big.includes(w))) return false
+    return big.every(w => small.includes(w) || HARMLESS.has(w))
   })
 }
 
