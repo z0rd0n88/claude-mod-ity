@@ -158,10 +158,10 @@ To load it from a clone, set this in the `env` block of `~/.claude/settings.json
 
 Off by default. Run `/plugin configure next-action-hero@claude-mod-ity` and turn on **Suggest a next step when Claude offers none**. Then, when a reply ends with no choice the mod can read, Haiku reads that reply and suggests up to three prompts to send next, such as "Run the tests". They arrive a second or two after the reply, each marked `✦`; in the terminal the band also says `✦ suggested by Haiku`. A click sends the prompt at once, like any other button, so **read a suggested button before you click it**.
 
-- Haiku sees only the text of Claude's last reply (its newest 8,000 characters), never tool output or files.
+- Haiku sees only the text of Claude's last reply (its newest 8,000 characters). That includes anything Claude quoted in it, such as command output, file contents or a diff, but not the tool results themselves.
 - No call is made when Claude offered choices, when the reply ends on a question, when Desktop's next-step box has buttons, or for a subagent's reply.
 - Each call uses your own Claude usage. **Suggestions per session** caps the calls; the default is 20, and 0 turns them off.
-- A suggestion that would start like a command (`/`, `!`, `@`, `&`, `# `) or runs over 160 characters is dropped. If you type a prompt before Haiku answers, its suggestions are dropped too.
+- A suggestion that would start like a command or a path (`/`, `!`, `@`, `&`, `# `, `.`, `~`) or runs over 160 characters is dropped, and so is Haiku's chatter ("Here are three prompts:"). So is any suggestion with a link, shell syntax (`|`, `;`, `&&`, `$(`, a backtick, `<`, `>`), or a step that is hard to undo or touches a secret (force push, `rm`, `reset --hard`, delete, drop, deploy, publish, `curl`, `sudo`, a key, token or password). If you type a prompt before Haiku answers, its suggestions are dropped too.
 
 ### Log
 

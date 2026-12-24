@@ -17,7 +17,7 @@
     "suggest": {
       "type": "boolean",
       "title": "Suggest a next step when Claude offers none",
-      "description": "When a reply gives no choices, Haiku reads that reply (only the answer text, no tool output) and suggests up to three next prompts, marked ✦. Each call uses your own Claude usage.",
+      "description": "When a reply gives no choices, Haiku reads that reply's text, including anything Claude quoted in it such as command output or file contents (but not the tool results themselves), and suggests up to three next prompts, marked ✦. Each call uses your own Claude usage.",
       "default": false
     },
     "suggestLimit": {
