@@ -68,9 +68,13 @@ This mod was called `band-divider`. Its `pattern` setting, which allowed several
 
 ## github-panel
 
-Shows the GitHub issues assigned to you in a pane beside the chat, inside the terminal or Claude Desktop. A `𝔊ℌ` mark sits in the prompt footer, beside the model name on Desktop, and toggles the pane on click. `/github` toggles it too.
+A GitHub navigator in a pane beside the chat, inside the terminal or Claude Desktop: issues and pull requests across every repository your account can reach. A `𝔊ℌ` mark sits in the prompt footer, beside the model name on Desktop, and toggles the pane on click. `/github` toggles it too.
 
-The pane lists your open issues, newest first, each a link to GitHub, with a Refresh button. Data comes from the GitHub CLI: `gh search issues --assignee @me --state open`. `gh` must be installed and logged in (`gh auth status`).
+The pane has dropdowns for owner, repository, issues or pull requests, state, who is involved (assigned to me, created by me, mentions me, review requested from me) and sort order, plus a label field and a search field that take effect on Enter. Each row links to GitHub. **Details** shows the description as markdown with its author, dates, assignees and labels. **Show more** loads the next 30. **Hide**, beside a picked repository, leaves it out of the dropdowns and searches in this and later sessions; **Hidden (N)** lists the hidden ones, each with **Show** to bring it back.
+
+Claude Desktop's pane draws the rows and buttons but not the dropdowns or the label and search fields. The first row of every view, **Open GitHub Navigator**, links to a full navigator page, a claude.ai artifact that reads GitHub from the github MCP server in the Claude desktop app on your computer. For now it is the author's private artifact, so the link opens only for its owner.
+
+Data comes from the GitHub CLI: `gh api user/repos` for the repository list and `gh search issues` or `gh search prs` for the rows. `gh` must be installed and logged in (`gh auth status`).
 
 Install, at the Claude Code prompt:
 
@@ -84,7 +88,7 @@ Or load it from a clone, in the `env` block of `~/.claude/settings.json`:
 "CLAUDE_CODE_PLUGIN_DIRS": "/path/to/claude-mod-ity/mods/github-panel"
 ```
 
-The footer slot is the session-mode labels (`focus`, `memory paused`); the mod draws the mark first and keeps those labels after it. That slot draws no images on Desktop (an SVG comes out as an empty frame), so the mark is a glyph, not GitHub's favicon. Tracer bullet so far; planned: PRs tab, repo filter, search, opening an issue inside the pane.
+The footer slot is the session-mode labels (`focus`, `memory paused`); the mod draws the mark first and keeps those labels after it. That slot draws no images on Desktop (an SVG comes out as an empty frame), so the mark is a glyph, not GitHub's favicon. Tested with Claude Code 2.1.332 in the terminal. In Desktop the rows, buttons and navigator link were checked by hand on 2026-12-24; the details view is not yet checked there.
 
 ## compact-courier
 
