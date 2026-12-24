@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Fake claude for mod-session.sh tests: draws a prompt box, types keys into it, and keeps sent prompts as history.
+# A file named `menu` in its folder swaps the box for a menu; `exit-now` beside this script makes it fail at start.
+[ "${1:-}" = --version ] && { echo "9.9.9 (Fake)"; exit 0; }
+[ -f "$(dirname "$0")/exit-now" ] && { echo "fake: startup error"; exit 3; }
+# Names only, never values: the tests check what reached the session, and values could be secrets.
+env | cut -d= -f1 | sort > fake-env-names
+[ -f "$(dirname "$0")/trust" ] && { printf ' Quick safety check: Is this a project you created or one you trust?\n ❯ 1. Yes, I trust this folder\n'; exec sleep 300; }
+pwd > fake-pwd
+hist=() buf=
+rule=$(printf '─%.0s' $(seq 40))
+draw() {
+  printf '\033[H\033[2J Claude Code v9.9.9 (fake)\n\n'
+  for h in "${hist[@]}"; do printf '❯ %s\n\n' "$h"; done
+  if [ -f menu ]; then printf ' Pick one:\n ❯ 1. Yes\n   2. No\n'
+  elif [ -z "$buf" ]; then printf '%s\n❯ \033[2mTry "fix lint errors"\033[0m\n%s\n  ? for shortcuts\n' "$rule" "$rule"
+  else printf '%s\n❯ %s\n%s\n  ? for shortcuts\n' "$rule" "$buf" "$rule"; fi
+}
+while :; do
+  draw
+  if IFS= read -rsn1 -t 0.3 c; then
+    if [ -f menu ]; then printf '%s' "${c:-<Enter>}" >> menu-keys
+    elif [ -z "$c" ]; then hist+=("$buf"); printf '%s\n' "$buf" >> sent; buf=; else buf+=$c; fi
+  fi
+done

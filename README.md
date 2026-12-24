@@ -108,25 +108,80 @@ The command is queued like a typed one, so a click mid-turn compacts when the tu
 
 `github-panel` (0.1.1 and later) draws the same footer slot and passes it on with `next`, so both buttons draw in either load order (seen live in Desktop, 2026-11-20).
 
-## fraktur-footer
+## next-action-hero
 
-Draws the prompt footer's mode labels (`focus`, `memory paused`) in the same Fraktur letters as the GH and Compact buttons: `𝔣𝔬𝔠𝔲𝔰`. The labels are rewritten before the engine draws them, so each shows once, in place. Digits and punctuation have no Fraktur form and stay as they are.
+Claude's replies often end in a choice: "Should I push it?", "Merge now, or wait for review?", "Which one: A, B or C?". next-action-hero reads the reply and puts those choices above the prompt as buttons. A click sends that text as your prompt; the transcript marks it as sent by the plugin, and `@file` mentions in it are not expanded.
 
-The model name and effort ("Opus 5.5 High") and the permission mode ("Auto") are not touched: they are the app's own buttons, and none of the engine's render slots reaches them. With no mode label on, the mod changes nothing you can see.
+It works in the terminal and in the Claude Desktop Code tab. It reads the reply with plain pattern matching: no model call, no network, no cost. English only.
+
+| The answer has | Buttons |
+|---|---|
+| A yes/no question: "Should I push it?", or a closing "Have you copied the code?" | Yes, No |
+| A closing either/or: "Should I merge it now or wait for review?" | Merge it now, Wait for review |
+| A closing "Should I use Redis, Postgres or SQLite?" | Use Redis, Postgres, SQLite |
+| A pick: "Pick one: merge, rebase or squash." | merge, rebase, squash |
+| A list under "Which one?", "How should I proceed?", "Options:", "Still open:" or "Reply with the number", or above "Which one would you like?" | One per item; a long item becomes "Start with #12" or "Option 2: Rewrite the lexer…" |
+| Quoted replies: Say "push" and I'll push. Reply "keep" or "drop". | push; keep, drop |
+| Next: a step Claude offers to do ("I'll…") | Go ahead |
+| Next: a check ("check", "confirm", "try", "tell me if") | It worked, It didn't work |
+| Next: any other task ("restart that session") | Done |
+
+It guesses from wording, so a button can be wrong or missing. **Read a button before you click it:** if Claude quotes a file or a web page in plain prose, a button can hold that text.
+
+It leaves out what it can recognize as not an offer:
+
+- Code blocks, inline code, block quotes, tables, headings, and what follows "The page says:".
+- A whole reply that holds raw HTML, or a code block with no clear end.
+- A question Claude goes on to answer, and an "A or B" question that does not split into two clear replies.
+- A Next: step that needs your own words ("paste the output", "give me the key") or that you should not take yet ("wait for CI", "don't merge").
+- A whole set of options when one of them starts like a command (`/`, `!`, `@`, `&`), is over 160 characters, or does not fit in the 8 buttons.
+
+Yes, No, Done, Go ahead and It worked appear only when the reply asks one thing.
+
+The buttons clear when you send a prompt, and stay hidden while Claude works. Labels are drawn in Fraktur; the click sends the plain text. In the terminal, press ctrl+x tab to focus the buttons, then Enter. In Desktop, the buttons stay hidden when the app's own next-step box has some.
 
 Install, at the Claude Code prompt:
 
 ```
-/plugin install fraktur-footer --marketplace z0rd0n88/claude-mod-ity
+/plugin install next-action-hero --marketplace z0rd0n88/claude-mod-ity
 ```
 
-Or load it from a clone, in the `env` block of `~/.claude/settings.json`:
+Then start a new session. Seen working live on Claude Code 2.1.355 in the terminal and 2.1.332 in Desktop. Mods use an early-access plugin API that can change between releases.
+
+To update: `claude plugin marketplace update claude-mod-ity`, then `claude plugin update next-action-hero@claude-mod-ity`, then restart your sessions.
+
+To load it from a clone, set this in the `env` block of `~/.claude/settings.json`:
 
 ```json
-"CLAUDE_CODE_PLUGIN_DIRS": "/path/to/claude-mod-ity/mods/fraktur-footer"
+"CLAUDE_CODE_PLUGIN_DIRS": "/path/to/claude-mod-ity/mods/next-action-hero"
 ```
 
-It passes every footer render on with `next`, so `github-panel` and `compact-courier` still draw their buttons.
+### Log
+
+Off by default. To check later whether the buttons fit, run `/plugin configure next-action-hero@claude-mod-ity` and turn on **Log answers and clicks**. Each answer and each click then gets its own file:
+
+```
+~/.claude/logs/next-action-hero/<UTC day>/<HHMMSS.mmm>-<turn id>-turn.json
+~/.claude/logs/next-action-hero/<UTC day>/<HHMMSS.mmm>-<turn id>-click.json
+```
+
+A `turn` file holds the **whole answer**, so it can contain anything a session showed. The mod sends the files nowhere, and nothing deletes them; if you sync or commit that folder, ignore `logs/`. `$CLAUDE_CONFIG_DIR` replaces `~/.claude` when it is set. To read a day:
+
+```bash
+jq -c '{at, kind, choices, picked}' ~/.claude/logs/next-action-hero/2026-12-10/*.json
+```
+
+## band-toggle
+
+A `👀` button in the prompt footer, or `/band-toggle`, hides every mod panel above the prompt and brings them back. It covers other people's mods too, with no change to them. Hidden mods keep running. It hides every panel, one that is asking you something included, and the button looks the same either way: if you are waiting on a prompt that never appears, click `👀`. While Claude Code shows a survey above the prompt, the mod leaves the panels alone, so they all show. Each new session starts with the panels shown.
+
+Install, at the Claude Code prompt:
+
+```
+/plugin install band-toggle --marketplace z0rd0n88/claude-mod-ity
+```
+
+Needs Claude Code v2.1.323 or later. Tried in the terminal on 2.1.352, and by hand in the Desktop app.
 
 ## Themes
 
