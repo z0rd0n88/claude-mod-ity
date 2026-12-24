@@ -178,7 +178,7 @@ To load it from a clone instead, set this in the `env` block of `~/.claude/setti
 | Claude Desktop, Code tab | 2.1.332 | Used live |
 | Automated tests | The latest release on npm at the time of each CI run | `scripts/check.sh` in [CI](.github/workflows/check.yml); the run does not record the version number |
 
-Other versions have not been tried. Mods use an early-access plugin API that can change between Claude Code releases. If a finished reply or the parts the band draws with stop looking the way the mod expects, or reading a reply fails, the mod draws no buttons for the rest of that session and adds one dim line to the transcript that starts `next-action-hero: off for this session` and says why. The rest of Claude Code works as before. Updating the mod is the first thing to try; if the line comes back on the latest version, an [issue](https://github.com/z0rd0n88/claude-mod-ity/issues) with that line helps.
+Other versions have not been tried. Mods use an early-access plugin API that can change between Claude Code releases. The mod checks two things: that a finished reply has its text, and that the band has the parts it draws buttons with. If either is missing, or reading a reply or drawing the band fails, the mod draws no buttons for the rest of that session and adds a line to the transcript that starts `next-action-hero: off for this session` and says why. Your prompts and other mods' output still go through. Other changes are not caught: the buttons may stop showing, or show where they shouldn't, with no line. Updating the mod is the first thing to try; if the line comes back on the latest version, an [issue](https://github.com/z0rd0n88/claude-mod-ity/issues) with that line helps.
 
 ### Log
 
