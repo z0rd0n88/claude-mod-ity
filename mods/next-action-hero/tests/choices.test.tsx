@@ -783,6 +783,7 @@ describe('the band', () => {
       turnId: 't1',
       picked: 'Not now',
       choices: ['Start search now', 'Not now'],
+      source: 'claude',
     })
   })
 
