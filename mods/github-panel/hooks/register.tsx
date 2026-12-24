@@ -32,29 +32,35 @@ const clean = (s: string): string => s.replace(HIDDEN, ' ').trim()
 // Markdown takes tab and newline as its only control characters
 const cleanBody = (s: string): string =>
   s.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f‪-‮⁦-⁩]/g, '')
+// Markdown draws https:, http: and file: links; a word joiner after "http" or "file" leaves only https: ones live
+const httpsOnly = (s: string): string => s.replace(/\b(http|file):/gi, '$1\u2060:')
 
-async function fail($: EngineInterface, error: string): Promise<void> {
-  await update($, nav, n => ({ ...n, error: clean(error) }))
+// Each search takes the next number; only the newest one's rows or failure reach the pane
+let latest = 0
+
+// `ask`, a search's number: its failure is drawn only while it is the newest search
+async function fail($: EngineInterface, error: string, ask?: number): Promise<void> {
+  await update($, nav, n => (ask === undefined || ask === latest ? { ...n, error: clean(error) } : n))
 }
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
 // gh's stdout, or undefined after the failure is drawn in the pane: an exit code, a process that could not start
 // or timed out, and an answer cut off mid-JSON never leave the pane on "Loading..." or on stale rows.
-async function gh($: EngineInterface, argv: string[]): Promise<string | undefined> {
+async function gh($: EngineInterface, argv: string[], ask?: number): Promise<string | undefined> {
   try {
     const ran = await $.process.run(argv, { timeoutMs: 30_000 })
-    if (ran.exitCode !== 0) return void (await fail($, ran.stderr.trim() || `gh exited ${ran.exitCode}`))
-    if (ran.isStdoutTruncated) return void (await fail($, 'gh answered with more than the pane can read; narrow the search'))
+    if (ran.exitCode !== 0) return void (await fail($, ran.stderr.trim() || `gh exited ${ran.exitCode}`, ask))
+    if (ran.isStdoutTruncated) return void (await fail($, 'gh answered with more than the pane can read; narrow the search', ask))
     return ran.stdout
   } catch (err) {
-    return void (await fail($, `gh failed: ${message(err)}`))
+    return void (await fail($, `gh failed: ${message(err)}`, ask))
   }
 }
 
 // Every repository the account can reach: its own, its organizations', and ones it collaborates on.
 // Answers whether the list was read, so Refresh does not paint over its error with the search's.
-async function fetchRepos($: EngineInterface): Promise<boolean> {
-  const out = await gh($, ['gh', 'api', 'user/repos', '--paginate', '--jq', '.[].full_name'])
+async function fetchRepos($: EngineInterface, ask?: number): Promise<boolean> {
+  const out = await gh($, ['gh', 'api', 'user/repos', '--paginate', '--jq', '.[].full_name'], ask)
   if (out === undefined) return false
   // A paginated answer can list one repository twice, and a Select refuses a repeated option
   const repos = [...new Set(out.split('\n').filter(Boolean))].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))
@@ -70,7 +76,7 @@ async function fetchRepos($: EngineInterface): Promise<boolean> {
     })
     return true
   } catch (err) {
-    await fail($, `Could not read hidden repositories: ${message(err)}`)
+    await fail($, `Could not read hidden repositories: ${message(err)}`, ask)
     return false
   }
 }
@@ -106,18 +112,19 @@ function searchArgv(n: Nav, scope: string[]): string[] {
 }
 
 async function fetchItems($: EngineInterface): Promise<void> {
+  const ask = ++latest
   let asked = await read($, nav)
   // A repository list never read (gh api user/repos failed) is read again, so its error is drawn again instead of
   // an empty answer under the new filter
   if (asked.repos.length === 0) {
-    if (!(await fetchRepos($))) return
+    if (!(await fetchRepos($, ask))) return
     asked = await read($, nav)
   }
   const scope = scopeOf(asked)
   // Nothing in scope (every repository hidden, or none reachable) is an answer, not a wait
   if (scope.length === 0) {
     await update($, nav, n =>
-      choiceOf(n) === choiceOf(asked) ? { ...n, items: [], error: undefined, fetchedAt: new Date().toISOString() } : n,
+      ask === latest && choiceOf(n) === choiceOf(asked) ? { ...n, items: [], error: undefined, fetchedAt: new Date().toISOString() } : n,
     )
     return
   }
@@ -129,12 +136,12 @@ async function fetchItems($: EngineInterface): Promise<void> {
   const chunks = Array.from({ length: Math.ceil(scope.length / CHUNK) }, (_, i) => scope.slice(i * CHUNK, (i + 1) * CHUNK))
   const rows: Row[] = []
   for (const chunk of chunks) {
-    const out = await gh($, searchArgv(asked, chunk))
+    const out = await gh($, searchArgv(asked, chunk), ask)
     if (out === undefined) return
     try {
       rows.push(...(JSON.parse(out) as Row[]))
     } catch (err) {
-      return fail($, `gh answered with something other than JSON: ${message(err)}`)
+      return fail($, `gh answered with something other than JSON: ${message(err)}`, ask)
     }
   }
   // Chunks are merged in the order gh sorts by, then cut to the page size
@@ -148,11 +155,11 @@ async function fetchItems($: EngineInterface): Promise<void> {
     assignees: (r.assignees ?? []).map(a => clean(a.login)),
     labels: (r.labels ?? []).map(l => clean(l.name)),
     comments: r.commentsCount ?? 0,
-    body: cleanBody(r.body ?? '').slice(0, 20_000), // a long body is cut to keep state small
+    body: httpsOnly(cleanBody(r.body ?? '')).slice(0, 20_000), // a long body is cut to keep state small
   }))
-  // A slow answer for a choice the person has since changed is dropped
+  // A slow answer, for a choice the person has since changed or overtaken by a newer search, is dropped
   await update($, nav, n =>
-    choiceOf(n) === choiceOf(asked) ? { ...n, items, error: undefined, fetchedAt: new Date().toISOString() } : n,
+    ask === latest && choiceOf(n) === choiceOf(asked) ? { ...n, items, error: undefined, fetchedAt: new Date().toISOString() } : n,
   )
 }
 
@@ -175,14 +182,23 @@ async function choose($: EngineInterface, pick: Partial<Choice>): Promise<void> 
 // Hide or show one repository, kept in the store so the next session leaves it out too.
 // Hiding returns to all repositories, and to all owners when the owner shown has none left.
 async function setHidden($: EngineInterface, repo: string, hide: boolean): Promise<void> {
-  const n = await read($, nav)
-  const hidden = hide ? [...new Set([...n.hidden, repo])] : n.hidden.filter(r => r !== repo)
+  // Read, change and write the stored list under its version, so a quick second press, or another session's
+  // change, is kept. ponytail: five tries; past that the press is reported as not saved.
+  let hidden: string[] | undefined
   try {
-    await $.store.set('hidden', hidden)
+    for (let i = 0; i < 5 && !hidden; i++) {
+      const held = await $.store.get('hidden', { isVersioned: true })
+      const now = Array.isArray(held.value) ? held.value.filter((r): r is string => typeof r === 'string') : []
+      const next = hide ? [...new Set([...now, repo])] : now.filter(r => r !== repo)
+      if ((await $.store.set('hidden', next, { ifVersion: held.version })).isSet) hidden = next
+    }
   } catch (err) {
     return fail($, `Could not save hidden repositories: ${message(err)}`)
   }
-  await update($, nav, m => ({ ...m, hidden }))
+  if (!hidden) return fail($, 'Could not save hidden repositories: another session kept changing them')
+  const saved = hidden
+  const n = await read($, nav)
+  await update($, nav, m => ({ ...m, hidden: saved }))
   // choose() with an owner also resets the repository to all
   await choose($, hide ? { owner: reposIn({ ...n, hidden }).length > 0 ? n.owner : ALL } : {})
 }

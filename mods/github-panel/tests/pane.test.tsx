@@ -217,10 +217,13 @@ describe('github-panel', () => {
     on('command.register', ($, e) => ({ value: { command: e.name } }))
     // the plugin's store, kept between sessions: what was hidden before this one started
     const store: Record<string, unknown> = { hidden: ['acme/web'] }
-    on('store.get', ($, e) => ({ value: store[e.key] }))
+    let version = 1
+    on('store.get', ($, e) => ({ value: store[e.key], version }))
     on('store.set', ($, e) => {
+      if (e.ifVersion !== undefined && e.ifVersion !== version) return { value: { isSet: false, version } }
       store[e.key] = e.value
-      return { value: undefined }
+      version += 1
+      return { value: { isSet: true, version } }
     })
     const calls: string[][] = []
     on('process.run', ($, e) => {
@@ -393,5 +396,128 @@ describe('github-panel', () => {
     pane = await mount()
     expect(await pane.find({ type: 'Text', text: /Bad credentials/ })).toBeDefined()
     expect(await pane.find({ type: 'Text', text: /No repositories shown/ })).toBeUndefined()
+  })
+
+  test('an older answer for the same choice never replaces a newer one, nor does its error', async ($, on) => {
+    on('session.start', ($, e) => ({ cwd: e.cwd }))
+    on('ui.status', () => ({ value: undefined }))
+    on('command.register', ($, e) => ({ value: { command: e.name } }))
+    on('store.get', () => ({ value: undefined }))
+    const held: ((v: ReturnType<typeof ok>) => void)[] = []
+    let holdNext = false
+    let n = 0
+    const calls: string[][] = []
+    on('process.run', ($, e) => {
+      const argv = [...e.argv]
+      calls.push(argv)
+      if (argv[2] === 'user/repos') return ok('acme/web\n')
+      n += 1
+      const answer = ok(JSON.stringify([row('acme/web', n, `Answer ${n}`)]))
+      if (!holdNext) return answer
+      holdNext = false
+      return new Promise(resolve => held.push(resolve))
+    })
+    const searches = () => searchesIn(calls)
+    const mount = () => $.ui.mount({ plugin: 'github-panel', surface: 'desktop', ...PANE })
+    await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+    await settle(() => searches().length === 1)
+    let pane = await mount()
+
+    // Refresh twice: the first search is slow, the second answers at once, then the first lands
+    holdNext = true
+    await pane.press({ key: 'refresh' })
+    await settle(() => held.length === 1)
+    await pane.press({ key: 'refresh' })
+    await settle(() => searches().length === 3)
+    await settle(() => false)
+    held.shift()!(ok(JSON.stringify([row('acme/web', 99, 'Stale answer')])))
+    await settle(() => false)
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Link', text: /#3 Answer 3/ })).toBeDefined()
+    expect(await pane.find({ type: 'Link', text: /Stale answer/ })).toBeUndefined()
+
+    // The same with an error: a slow failure does not paint over the fresh rows
+    holdNext = true
+    await pane.press({ key: 'refresh' })
+    await settle(() => held.length === 1)
+    await pane.press({ key: 'refresh' })
+    await settle(() => searches().length === 5)
+    await settle(() => false)
+    held.shift()!({ value: { exitCode: 1, stdout: '', stderr: 'stale failure', isStdoutTruncated: false, isStderrTruncated: false } })
+    await settle(() => false)
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Link', text: /#5 Answer 5/ })).toBeDefined()
+    expect(await pane.find({ type: 'Text', text: /stale failure/ })).toBeUndefined()
+  })
+
+  test('Hide keeps a repository another session hid while this one was saving', async ($, on) => {
+    on('session.start', ($, e) => ({ cwd: e.cwd }))
+    on('ui.status', () => ({ value: undefined }))
+    on('command.register', ($, e) => ({ value: { command: e.name } }))
+    const store: Record<string, unknown> = { hidden: [] }
+    let version = 1
+    let raced = false
+    on('store.get', ($, e) => ({ value: store[e.key], version }))
+    on('store.set', ($, e) => {
+      // another session hides zed/solo between this session's read and its write
+      if (!raced) {
+        raced = true
+        store.hidden = ['zed/solo']
+        version += 1
+      }
+      if (e.ifVersion !== undefined && e.ifVersion !== version) return { value: { isSet: false, version } }
+      store[e.key] = e.value
+      version += 1
+      return { value: { isSet: true, version } }
+    })
+    const calls: string[][] = []
+    on('process.run', ($, e) => {
+      calls.push([...e.argv])
+      return answer([...e.argv])
+    })
+    const searches = () => searchesIn(calls)
+    const mount = () => $.ui.mount({ plugin: 'github-panel', surface: 'desktop', ...PANE })
+    await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+    await settle(() => searches().length === 1)
+    let pane = await mount()
+    await pane.select({ key: 'repo', value: 'acme/api' })
+    await settle(() => false)
+    await pane.unmount()
+    pane = await mount()
+    await pane.press({ key: 'hide' })
+    await settle(() => false)
+    expect(store.hidden).toEqual(expect.arrayContaining(['zed/solo', 'acme/api']))
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Button', key: 'hidden', text: 'Hidden (2)' })).toBeDefined()
+  })
+
+  test('Details keeps only https links live', async ($, on) => {
+    on('session.start', ($, e) => ({ cwd: e.cwd }))
+    on('ui.status', () => ({ value: undefined }))
+    on('command.register', ($, e) => ({ value: { command: e.name } }))
+    on('store.get', () => ({ value: undefined }))
+    const body = 'See [the log](file:///etc/passwd), [a mirror](HTTP://evil.example/x) or http://evil.example, and [the docs](https://ok.example/d).'
+    const calls: string[][] = []
+    on('process.run', ($, e) => {
+      const argv = [...e.argv]
+      calls.push(argv)
+      if (argv[2] === 'user/repos') return ok('acme/api\n')
+      return ok(JSON.stringify([row('acme/api', 60, 'Links', { body })]))
+    })
+    const mount = () => $.ui.mount({ plugin: 'github-panel', surface: 'desktop', ...PANE })
+    await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+    await settle(() => searchesIn(calls).length === 1)
+    await settle(() => false)
+    let pane = await mount()
+    await pane.press({ key: 'details:acme/api#60' })
+    await pane.unmount()
+    pane = await mount()
+    const md = (await pane.find({ type: 'Markdown' }))?.props?.text as string
+    expect(md).toMatch(/\[the docs\]\(https:\/\/ok\.example\/d\)/)
+    expect(md).not.toMatch(/\b(?:file|http):/i)
+    expect(md).toMatch(/the log.*a mirror.*evil\.example/)
   })
 })
