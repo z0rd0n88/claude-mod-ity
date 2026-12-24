@@ -7,9 +7,29 @@ export type RepoWork = { edited: readonly string[]; tests: 'none' | 'passed' | '
 // Where the band's choices came from: Claude's reply, or the mod's own repo steps. Only the drawn label shows it.
 export type ChoiceSource = 'claude' | 'repo'
 
+/** Which pattern in findChoices made a button, or 'repo-step' for a step the mod read from the repo. */
+export type Rule = 'yes-no' | 'either-or' | 'pick' | 'quoted-reply' | 'next-step' | 'list' | 'stated-offer' | 'either-offer' | 'repo-step'
+
+/**
+ * Why a button was shown: the rule, the sentence of Claude's answer it came from and, for a list, the line that asked. For a
+ * repo step, `source` is the mod's own reason ("the last test run this turn failed"), never Claude's words.
+ */
+export type Why = { rule: Rule; source: string; ask?: string }
+
+/** One button: the text a click sends, and why it was shown. */
+export type Choice = Why & { text: string }
+
 declare module 'claude-code' {
   interface PluginState {
-    'next-action-hero': { choices: Choices; source: ChoiceSource; turnId: string; boxed: boolean; work: RepoWork }
+    'next-action-hero': {
+      choices: Choices
+      source: ChoiceSource
+      reasons: readonly Choice[]
+      focused: string
+      turnId: string
+      boxed: boolean
+      work: RepoWork
+    }
   }
 
   interface McpToolInputs {

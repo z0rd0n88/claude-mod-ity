@@ -1,13 +1,42 @@
 {
   "name": "next-action-hero",
-  "version": "0.1.3",
-  "description": "Buttons above the prompt for the choices Claude's last reply offered: yes/no, A/B/C, list items, Next: lines. A click sends that choice as your prompt.",
+  "version": "0.2.0",
+  "description": "Buttons above the prompt for the choices Claude's last reply offered: yes/no, A/B/C, list items, Next: lines. When a reply offers none, a marked step the turn left open in the repo. A click sends that choice as your prompt.",
   "author": {
     "name": "z0rd0n88"
   },
   "license": "MIT",
   "types": "./types/index.d.ts",
   "userConfig": {
+    "surfaces": {
+      "type": "string",
+      "title": "Where to show the buttons",
+      "description": "everywhere: every app that draws the band. terminal: only the terminal. desktop: only Claude Desktop.",
+      "options": [
+        "everywhere",
+        "terminal",
+        "desktop"
+      ],
+      "default": "everywhere"
+    },
+    "maxButtons": {
+      "type": "number",
+      "title": "Most buttons at once",
+      "description": "From 2 to 8. A set of options that would go past it is left out whole, never cut short.",
+      "min": 2,
+      "max": 8,
+      "default": 8
+    },
+    "besideDesktopBox": {
+      "type": "string",
+      "title": "Beside Desktop's next-step box",
+      "description": "hide: no buttons when the app's own next-step box has some. show: draw them anyway.",
+      "options": [
+        "hide",
+        "show"
+      ],
+      "default": "hide"
+    },
     "repoSteps": {
       "type": "boolean",
       "title": "Suggest steps from the repo",

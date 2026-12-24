@@ -118,7 +118,9 @@ It works in the terminal and in the Claude Desktop Code tab. It reads the reply 
 | A closing either/or: "Should I merge it now or wait for review?" | Merge it now, Wait for review |
 | A closing "Should I use Redis, Postgres or SQLite?" | Use Redis, Postgres, SQLite |
 | A pick: "Pick one: merge, rebase or squash." | merge, rebase, squash |
-| A list under "Which one?", "How should I proceed?", "Options:", "Still open:" or "Reply with the number", or above "Which one would you like?" | One per item; a long item becomes "Start with #12" or "Option 2: Rewrite the lexer…" |
+| A closing offer of two things: "I can either patch the parser or rewrite the lexer." | Patch the parser, Rewrite the lexer |
+| A closing offer stated, not asked: "If you'd like, I can also add tests.", "Let me know if you want me to add a migration." | Go ahead |
+| A list under "Which one?", "How should I proceed?", "Options:", "Still open:" or "Reply with the number", or above "Which one would you like?" | One per item; an item that opens with bold words ("**Patch the parser** – small change") is named by them, and a long one becomes "Start with #12" or "Option 2: Rewrite the lexer…" |
 | Quoted replies: Say "push" and I'll push. Reply "keep" or "drop". | push; keep, drop |
 | Next: a step Claude offers to do ("I'll…") | Go ahead |
 | Next: a check ("check", "confirm", "try", "tell me if") | It worked, It didn't work |
@@ -131,12 +133,17 @@ It leaves out what it can recognize as not an offer:
 - Code blocks, inline code, block quotes, tables, headings, and what follows "The page says:".
 - A whole reply that holds raw HTML, or a code block with no clear end.
 - A question Claude goes on to answer, and an "A or B" question that does not split into two clear replies.
+- The half of an "or" question that you would do yourself: "Should I keep going, or would you like to take it from here?" gives only Keep going.
+- In "I can either A or B", Claude's comment after a dash or in brackets, and a half that is not an action ("or not", "or Postgres for this").
+- An offer of nothing in particular: "Let me know if you'd like any other changes", "if you have any questions".
 - A Next: step that needs your own words ("paste the output", "give me the key") or that you should not take yet ("wait for CI", "don't merge").
-- A whole set of options when one of them starts like a command (`/`, `!`, `@`, `&`), is over 160 characters, or does not fit in the 8 buttons.
+- A whole set of options when one of them starts like a command (`/`, `!`, `@`, `&`), is over 160 characters, or does not fit in the 8 buttons (fewer if you set **Most buttons at once**).
 
 Yes, No, Done, Go ahead and It worked appear only when the reply asks one thing.
 
-The buttons clear when you send a prompt, and stay hidden while Claude works. Labels are drawn in Fraktur; the click sends the plain text. In the terminal, press ctrl+x tab to focus the buttons, then Enter. In Desktop, the buttons stay hidden when the app's own next-step box has some.
+The buttons clear when you send a prompt, and stay hidden while Claude works. A button's label is the exact text its click sends. In the terminal, press ctrl+x tab to focus the buttons, then Enter. In Desktop, the buttons stay hidden when the app's own next-step box has some, unless you change that in Settings below.
+
+While a button has the focus in the terminal, a dim line under the buttons says why it is there: the kind of choice it came from and the sentence of Claude's reply it was read from, for example `from a yes/no question: "Should I push it?"`, or `from an either/or offer Claude made: "I can either patch the parser or rewrite the lexer."`. Desktop does not show this line yet.
 
 ### Repo steps
 
@@ -148,7 +155,7 @@ When a reply offers no choices and does not end on a question, the band can stil
 | Edited files with Edit or Write that `git status` still shows as changed | Commit these changes |
 | Pushed a branch other than the default one, and `gh pr view` finds no pull request for it | Open a pull request |
 
-Repo steps are the mod's own, not Claude's, so they are drawn with a leading `⎇ ` and a dim "from the repo"; a click sends the step without the mark. Failing tests come alone. The steps never replace choices Claude offered, never show beside Desktop's next-step box, never show while Claude waits on your words (a closing question, a Next: step like "paste the output", or "let me know which…" in the last paragraph), and ignore what a subagent ran. The checks run after the turn ends and hold nothing up; if you send a prompt first, the steps are dropped. A test run counts as failed only when its command exits non-zero. A run piped into another command (`npm test | tail`, without `pipefail`) has no outcome of its own: it keeps an earlier failure, and otherwise rules out Commit. An edit that failed or was refused does not count. git runs only in the repo of the session's own folder, so a file edited in another repo is not checked; `git status` runs with no optional locks and with `core.fsmonitor` off. Files changed by a shell command are not seen.
+Repo steps are the mod's own, not Claude's, so they are drawn with a leading `⎇ ` and a dim "from the repo"; a click sends the step without the mark. In the terminal, the why line for a focused step names the repo, not a sentence of Claude's: `from a step the repo left open: files this turn edited are not committed`. Failing tests come alone. The steps never replace choices Claude offered, and never show while Claude waits on your words: a closing question, a Next: step like "paste the output", "let me know which…" in the closing line, or a set of options that could not be drawn (one too long or starting like a command, or past **Most buttons at once**). They follow the same settings as Claude's buttons: **Where to show the buttons**, **Most buttons at once**, and **Beside Desktop's next-step box** (with hide, no steps beside the box). A subagent's edits count, but not the tests it ran or what it pushed. The checks run after the turn ends and hold nothing up; if you send a prompt first, the steps are dropped. A test run counts as failed only when its command exits non-zero. A run piped into another command (`npm test | tail`, without `pipefail`) has no outcome of its own: it keeps an earlier failure, and otherwise rules out Commit. An edit that failed or was refused does not count. git runs only in the repo of the session's own folder, so a file edited in another repo is not checked; `git status` runs with no optional locks and with `core.fsmonitor` off. Files changed by a shell command are not seen.
 
 The push check runs `gh`, which asks GitHub over the network; without `gh` it shows nothing. To turn repo steps off, run `/plugin configure next-action-hero@claude-mod-ity` and turn off **Suggest steps from the repo**.
 
@@ -167,6 +174,20 @@ To load it from a clone, set this in the `env` block of `~/.claude/settings.json
 ```json
 "CLAUDE_CODE_PLUGIN_DIRS": "/path/to/claude-mod-ity/mods/next-action-hero"
 ```
+
+### Settings
+
+Run `/plugin configure next-action-hero@claude-mod-ity`. Each setting starts at the mod's usual behaviour, so you only change what bothers you:
+
+| Setting | Default | Choices |
+|---|---|---|
+| **Where to show the buttons** | everywhere | everywhere, terminal, desktop |
+| **Most buttons at once** | 8 | 2 to 8. A set of options that would go past it is left out whole, never cut short. |
+| **Beside Desktop's next-step box** | hide | hide, show |
+| **Suggest steps from the repo** | on | on, off; see Repo steps above |
+| **Log answers and clicks** | off | see Log below |
+
+If a change does not show at once, start a new session.
 
 ### Log
 

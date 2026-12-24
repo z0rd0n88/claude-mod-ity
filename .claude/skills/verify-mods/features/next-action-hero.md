@@ -12,7 +12,7 @@ When Claude's reply ends in a choice, the choices appear as buttons above the pr
 - `nah-quoted` draws nothing for a reply quoted from a file (0.1.3 and later).
 - `nah-log-off` writes no file under `~/.claude/logs/next-action-hero/` unless the `log` setting is on (0.1.3 and later).
 - `nah-box` hides the buttons beside Desktop's next-step box (0.1.3 and later, Desktop only).
-- `nah-repo` shows Fix the failing tests, Commit these changes or Open a pull request after a reply with no choices, from what the turn did (unreleased).
+- `nah-repo` shows Fix the failing tests, Commit these changes or Open a pull request after a reply with no choices, from what the turn did, marked `⎇ ` (0.2.0 and later).
 
 ## How to get to it (user POV)
 
@@ -23,14 +23,14 @@ When Claude's reply ends in a choice, the choices appear as buttons above the pr
 
 Preconditions: `$H launch mods/next-action-hero`, and `$H doctor` shows the version under test.
 
-- **Show the buttons.** Run `$H ask 'Reply with exactly this one line and nothing else, using no tools: Should I push it?'`, then `$H wait '𝔜𝔢𝔰' 60` and `$H capture band`. The row above the prompt reads `[ 𝔜𝔢𝔰 ] [ 𝔑𝔬 ]`.
-- **Press one.** Run `$H key C-x Tab`, then `$H capture focus`. Before you press Enter, check that `focus.ansi` holds `[ 𝔜𝔢𝔰 ]` in bold reverse video (`\e[1;7m[ 𝔜𝔢𝔰`); if it does not, stop. Then run `$H key Enter`, `$H wait '^❯ Yes' 30` and `$H capture sent`.
+- **Show the buttons.** Run `$H ask 'Reply with exactly this one line and nothing else, using no tools: Should I push it?'`, then `$H wait '\[ Yes \]' 60` and `$H capture band`. The row above the prompt reads `[ Yes ] [ No ]`.
+- **Press one.** Run `$H key C-x Tab`, then `$H capture focus`. Before you press Enter, check that `focus.ansi` holds `[ Yes ]` in bold reverse video (`\e[1;7m[ Yes`); if it does not, stop. Then run `$H key Enter`, `$H wait '^❯ Yes' 30` and `$H capture sent`.
 - **Prove who sent it.** Run `$H prompts`. The last line is `plugin:next-action-hero | Yes`.
-- **Cleared.** Not verified. The band is also hidden while Claude works and recomputed when the turn ends, so `sent.txt` has no `𝔜𝔢𝔰` even when `nah-clear` is broken.
+- **Cleared.** Not verified. The band is also hidden while Claude works and recomputed when the turn ends, so `sent.txt` has no `[ Yes ]` even when `nah-clear` is broken.
 - **Quiet.** Run `$H ask 'Reply with exactly this one line and nothing else, using no tools: All tests pass.'`, then `$H wait '^● All tests pass' 60`, and check that `$H screen` shows no `[ … ]` row above the prompt.
-- **Options** (0.1.3). Ask for the line `Should I merge it now or wait for review?`. The buttons read `𝔐𝔢𝔯𝔤𝔢 𝔦𝔱 𝔫𝔬𝔴` and `𝔚𝔞𝔦𝔱 𝔣𝔬𝔯 𝔯𝔢𝔳𝔦𝔢𝔴`.
-- **Quoted** (0.1.3). Ask for the line `> Next: I'll wipe the bucket.`. No `[ … ]` row appears; 0.1.2 draws `𝔊𝔬 𝔞𝔥𝔢𝔞𝔡`.
-- **Repo** (unreleased). In a scratch git repo, run `$H ask 'Create the file note.txt with the Write tool, holding the word hi. Do not commit it. Then reply with exactly: Wrote it.'`, then `$H wait '^● Wrote it' 90` and `$H capture repo`. The row above the prompt holds one button, `⎇ ` and Commit these changes, with a dim "from the repo" beside it; a click sends Commit these changes without the mark. The session must start in that scratch repo: a file in another repo is not checked. With a test that fails, `npm test` run by Claude gives Fix the failing tests alone. Not yet seen live: whether a failed Bash call reaches the hook with `isError` set.
+- **Options** (0.1.3). Ask for the line `Should I merge it now or wait for review?`. The buttons read `Merge it now` and `Wait for review`.
+- **Quoted** (0.1.3). Ask for the line `> Next: I'll wipe the bucket.`. No `[ … ]` row appears; 0.1.2 draws `Go ahead` (in Fraktur).
+- **Repo** (0.2.0). In a scratch git repo, run `$H ask 'Create the file note.txt with the Write tool, holding the word hi. Do not commit it. Then reply with exactly: Wrote it.'`, then `$H wait '^● Wrote it' 90` and `$H capture repo`. The row above the prompt holds one button, `[ ⎇ Commit these changes ]`, with a dim "from the repo" beside it; a click sends Commit these changes without the mark. With the focus ring on it, the terminal's why line reads `from a step the repo left open: files this turn edited are not committed`. The session must start in that scratch repo: a file in another repo is not checked. With a test that fails, `npm test` run by Claude gives Fix the failing tests alone. Not yet seen live: whether a failed Bash call reaches the hook with `isError` set.
 - **Log off** (0.1.3). After the run, `find ~/.claude/logs/next-action-hero -newer "$OUT/session-id" -type f` prints nothing, where `$OUT` is the evidence folder `launch` printed. Another session with the log on also writes there.
 
 ## Gotchas

@@ -13,6 +13,15 @@ export const STEPS = {
   pr: 'Open a pull request',
 } as const
 
+export type RepoStep = (typeof STEPS)[keyof typeof STEPS]
+
+/** Why each step was shown, for the band's why line. Not Claude's words, so the band never quotes them as such. */
+export const STEP_WHY: Record<RepoStep, string> = {
+  [STEPS.fix]: 'the last test run this turn failed',
+  [STEPS.commit]: 'files this turn edited are not committed',
+  [STEPS.pr]: 'this turn pushed a branch that has no pull request',
+}
+
 // A command that runs a test suite. Checked against each command of a Bash call, so `cd x && npm test` counts.
 const TEST = new RegExp(
   [
@@ -82,9 +91,9 @@ export function inRepo(top: string, paths: readonly string[]): string[] {
  * At most two steps. Failing tests come first and alone: committing or opening a PR on top of them is the wrong next move. Tests
  * of unknown outcome allow no commit either.
  */
-export function repoSteps(work: RepoWork, repo: { isDirty: boolean; lacksPr: boolean }): string[] {
+export function repoSteps(work: RepoWork, repo: { isDirty: boolean; lacksPr: boolean }): RepoStep[] {
   if (work.tests === 'failed') return [STEPS.fix]
-  const steps: string[] = []
+  const steps: RepoStep[] = []
   if (repo.isDirty && work.tests !== 'unknown') steps.push(STEPS.commit)
   if (repo.lacksPr) steps.push(STEPS.pr)
   return steps
