@@ -13,7 +13,7 @@ What each mod does for a user, and how to prove it in a real terminal session. R
 ## Conventions
 
 - Wait for a thing before you press it. A mod's buttons draw a moment after the prompt does.
-- Labels are in Fraktur (`𝔜𝔢𝔰`), and the prompt a click sends is plain (`Yes`). Match the label on screen and the plain text in `prompts`.
+- compact-courier's label is in Fraktur (`ℭ𝔬𝔪𝔭𝔞𝔠𝔱`), and so are next-action-hero's up to 0.1.3 (`𝔜𝔢𝔰`). From 0.1.4, next-action-hero's labels are plain text (`Yes`). The prompt a click sends is always plain. Match the label on screen and the plain text in `prompts`.
 - `capture` before and after every press.
 
 ## Proof and skips

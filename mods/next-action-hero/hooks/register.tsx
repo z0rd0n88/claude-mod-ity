@@ -331,17 +331,6 @@ export function findChoices(answer: string): string[] {
   return out.length || bare.length !== 1 ? out : bare[0]!
 }
 
-// The band's labels use the same Fraktur letters as the GH and Compact buttons.
-// Fraktur capitals C H I R Z sit in the letterlike block, not in the gaps of U+1D504..
-const CAPITAL_GAPS: Record<string, string> = { C: 'ℭ', H: 'ℌ', I: 'ℑ', R: 'ℜ', Z: 'ℨ' }
-
-// Digits and punctuation have no Fraktur form and pass through.
-function fraktur(text: string): string {
-  return text.replace(/[A-Za-z]/g, ch =>
-    ch >= 'a' ? String.fromCodePoint(0x1d51e + ch.charCodeAt(0) - 97) : (CAPITAL_GAPS[ch] ?? String.fromCodePoint(0x1d504 + ch.charCodeAt(0) - 65)),
-  )
-}
-
 /**
  * Writes one audit entry to <config dir>/logs/next-action-hero/<UTC day>/<time>-<turn>-<kind>.json.
  * A file per entry: $.fs.write replaces a whole file, so one shared file would lose entries
@@ -409,8 +398,8 @@ export const register: Register = (on, options) => {
       <Box flexDirection="column">
         <Box flexWrap="wrap" gap={1}>
           {list.map((c, i) => (
-            // Only the label is Fraktur; the click sends the plain choice.
-            <Button key={`choice-${i}`} label={fraktur(c)} onPress={() => void choose($, c, log)} />
+            // The label is the choice as plain text, the same text a click sends, so it reads in any font and to a screen reader.
+            <Button key={`choice-${i}`} label={c} onPress={() => void choose($, c, log)} />
           ))}
           {/* The terminal draws buttons as [ label ] with no sign they take focus. */}
           {e.surface === 'terminal' && <Text dimColor>ctrl+x tab to pick</Text>}

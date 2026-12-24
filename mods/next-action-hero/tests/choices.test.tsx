@@ -532,8 +532,8 @@ describe('the band', () => {
     await $.turn.complete({ answer: 'Should I push it?', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
 
     const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
-    expect(await band.find({ type: 'Button', key: 'choice-0', text: '𝔜𝔢𝔰' })).toBeDefined()
-    expect(await band.find({ type: 'Button', key: 'choice-1', text: '𝔑𝔬' })).toBeDefined()
+    expect(await band.find({ type: 'Button', key: 'choice-0', text: 'Yes' })).toBeDefined()
+    expect(await band.find({ type: 'Button', key: 'choice-1', text: 'No' })).toBeDefined()
 
     await band.press({ key: 'choice-0' })
     for (let i = 0; i < 50 && !sent.length; i++) await Promise.resolve()
@@ -542,7 +542,7 @@ describe('the band', () => {
     await band.unmount()
   })
 
-  test('labels are in Fraktur, gap capitals included, while a click sends the plain text', async ($, on) => {
+  test('labels are the plain text a click sends, letter case and digits kept', async ($, on) => {
     const sent: string[] = []
     on('turn.complete', () => ({ text: '' }))
     on('prompt.submit', (_, e) => {
@@ -553,8 +553,8 @@ describe('the band', () => {
     await $.turn.complete({ answer: 'Pick one: Rebase or Close 18.', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
 
     const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
-    expect(await band.find({ type: 'Button', key: 'choice-0', text: 'ℜ𝔢𝔟𝔞𝔰𝔢' })).toBeDefined()
-    expect(await band.find({ type: 'Button', key: 'choice-1', text: 'ℭ𝔩𝔬𝔰𝔢 18' })).toBeDefined()
+    expect(await band.find({ type: 'Button', key: 'choice-0', text: 'Rebase' })).toBeDefined()
+    expect(await band.find({ type: 'Button', key: 'choice-1', text: 'Close 18' })).toBeDefined()
 
     await band.press({ key: 'choice-1' })
     for (let i = 0; i < 50 && !sent.length; i++) await Promise.resolve()
