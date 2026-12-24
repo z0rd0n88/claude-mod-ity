@@ -28,7 +28,7 @@ export const register: Register = on => {
     const below = await next(e)
     return (
       <Box gap={1}>
-        <Button key="band" plain dimColor onPress={() => void update($, hidden, v => !v)}>
+        <Button key="band" plain dimColor onPress={() => void update($, hidden, v => !v).catch(() => $.ui.toast('band-toggle could not switch the panels'))}>
           👀
         </Button>
         {below}

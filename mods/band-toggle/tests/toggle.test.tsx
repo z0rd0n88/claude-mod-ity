@@ -29,7 +29,15 @@ describe('band-toggle', () => {
     expect(await band.find({ type: 'Text', text: /other panel/ })).toBeDefined()
     expect(await footer.find({ type: 'Text', text: /focus/ })).toBeDefined()
 
+    expect(await footer.find({ type: 'Button', key: 'band', text: '👀' })).toBeDefined()
+
     await footer.press({ key: 'band' })
+    expect(await band.find({ type: 'Text', text: /other panel/ })).toBeUndefined()
+
+    // A survey keeps the band as it is, hidden or not
+    await band.redraw({ ...BAND.props, hasSurvey: true })
+    expect(await band.find({ type: 'Text', text: /other panel/ })).toBeDefined()
+    await band.redraw(BAND.props)
     expect(await band.find({ type: 'Text', text: /other panel/ })).toBeUndefined()
 
     await $.command.run({ command: 'band-toggle', args: '' } as Parameters<typeof $.command.run>[0])
