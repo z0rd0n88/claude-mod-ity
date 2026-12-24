@@ -583,7 +583,7 @@ describe('explainChoices', () => {
 
   test('every rule has a name, so no line reads "from undefined"', () => {
     // tsc refuses this object when a rule is missing from it.
-    const every = { 'yes-no': 1, 'either-or': 1, pick: 1, 'quoted-reply': 1, 'next-step': 1, list: 1, 'stated-offer': 1, 'either-offer': 1 } satisfies Record<Rule, 1>
+    const every = { 'yes-no': 1, 'either-or': 1, pick: 1, 'quoted-reply': 1, 'next-step': 1, list: 1, 'stated-offer': 1, 'either-offer': 1, 'repo-step': 1 } satisfies Record<Rule, 1>
     const rules = Object.keys(every) as Rule[]
     for (const rule of rules) expect(describeWhy({ rule, source: 'x' })).not.toContain('undefined')
   })
@@ -783,6 +783,7 @@ describe('the band', () => {
       turnId: 't1',
       picked: 'Not now',
       choices: ['Start search now', 'Not now'],
+      source: 'claude',
     })
   })
 
