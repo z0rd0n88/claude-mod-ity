@@ -72,7 +72,7 @@ A GitHub navigator in a pane beside the chat, inside the terminal or Claude Desk
 
 The pane has dropdowns for owner, repository, issues or pull requests, state, who is involved (assigned to me, created by me, mentions me, review requested from me) and sort order, plus a label field and a search field that take effect on Enter. Each row links to GitHub. **Details** shows the description as markdown with its author, dates, assignees and labels. **Show more** loads the next 30. **Hide**, beside a picked repository, leaves it out of the dropdowns and searches in this and later sessions; **Hidden (N)** lists the hidden ones, each with **Show** to bring it back.
 
-Claude Desktop's pane draws the rows and buttons but not the dropdowns or the search field. Its first row, **Open GitHub Navigator**, links to a full navigator page, a claude.ai artifact that reads GitHub through the claude.ai GitHub connector. For now it is the author's private artifact, so the link opens only for its owner.
+Claude Desktop's pane draws the rows and buttons but not the dropdowns or the search field. Its first row, **Open GitHub Navigator**, links to a full navigator page, a claude.ai artifact that reads GitHub from the github MCP server in the Claude desktop app on your computer. For now it is the author's private artifact, so the link opens only for its owner.
 
 Data comes from the GitHub CLI: `gh api user/repos` for the repository list and `gh search issues` or `gh search prs` for the rows. `gh` must be installed and logged in (`gh auth status`).
 
