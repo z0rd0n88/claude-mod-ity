@@ -1,10 +1,14 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Choices } from '../types'
+import type { Choice, Choices, Rule, Why } from '../types'
 
 // The choices Claude's last answer offered, each one the exact text a click sends.
 const choices = atom({ plugin: 'next-action-hero', key: 'choices' } as const, [] as Choices)
+// Why each of them was shown, in the same order: the rule and the sentence it came from.
+const reasons = atom({ plugin: 'next-action-hero', key: 'reasons' } as const, [] as readonly Why[])
+// The key of the band Button the terminal's focus ring is on, or '' when it is on none of ours.
+const focused = atom({ plugin: 'next-action-hero', key: 'focused' } as const, '')
 // The turn those choices came from, so a click's log entry names the reply it answered.
 const shownFor = atom({ plugin: 'next-action-hero', key: 'turnId' } as const, '')
 // Set when this turn gave Desktop's next-step box its own buttons.
@@ -15,6 +19,8 @@ const MAX = 8
 const MAX_CHARS = 160
 // Past this a line is data, and the patterns below slow down on it.
 const MAX_LINE = 2000
+// The sentence a button came from is shown on one row; this keeps it from carrying a whole paragraph.
+const MAX_SOURCE = 200
 
 // A yes/no question opens with an offer, or asks how things stand.
 const OFFER = /^(?:(?:should|shall|can|may) (?:i|we)(?! ask)|(?:want|ok|okay) (?:me )?to|(?:do|would) you (?:want|like)|ready (?:for me )?to)\b/i
@@ -234,19 +240,35 @@ function itemReplies(items: string[], isDecision: boolean, unmask: (s: string) =
   })
 }
 
+/** A set of choices one rule found, each with the sentence it came from. */
+type Found = { rule: Rule; ask?: string; choices: { text: string; source: string }[] }
+
+const found = (rule: Rule, source: string, texts: readonly string[]): Found => ({ rule, choices: texts.map(text => ({ text, source })) })
+
 /** Every choice the answer offers, in reading order, de-duplicated. */
 export function findChoices(answer: string): string[] {
+  return explainChoices(answer).map(c => c.text)
+}
+
+/** What findChoices finds, each choice with the rule that found it and the sentence of the answer it came from. */
+export function explainChoices(answer: string): Choice[] {
   const code: string[] = []
   const unmask = (s: string): string => s.replace(/[\ue000-\uf8ff]/g, c => code[c.charCodeAt(0) - 0xe000] ?? '')
+  // In a shown sentence inline code keeps its backticks, as the answer drew it.
+  const shown = (s: string): string => {
+    const text = s.replace(/[\ue000-\uf8ff]/g, c => `\`${code[c.charCodeAt(0) - 0xe000] ?? ''}\``).trim()
+    return text.length > MAX_SOURCE ? `${text.slice(0, MAX_SOURCE - 1).trimEnd()}…` : text
+  }
   const lines = spoken(answer, code)
   // Sets of choices that say what they are, and replies that do not (Yes, Done).
-  const named: string[][] = []
-  const bare: string[][] = []
+  const named: Found[] = []
+  const bare: Found[] = []
   const lists: { indent: number; intro: string; items: string[]; at: number; after?: string }[] = []
   let list: (typeof lists)[number] | undefined
   let last = ''
   let closing = ''
   let next: string[] | undefined
+  let nextLine = ''
   // Offers on lines above the closing one. With two open, "Yes" could answer either.
   let offers = 0
   let blank = false
@@ -259,7 +281,7 @@ export function findChoices(answer: string): string[] {
     }
     const item = LIST_ITEM.exec(raw)
     if (item) {
-      if (!list) lists.push((list = { indent: item[1]!.length, intro: last, items: [], at: named.push([]) - 1 }))
+      if (!list) lists.push((list = { indent: item[1]!.length, intro: last, items: [], at: named.push(found('list', '', [])) - 1 }))
       // A deeper item is a note on the option above it.
       if (item[1]!.length <= list.indent + 1) list.items.push(item[2]!)
       blank = false
@@ -285,15 +307,24 @@ export function findChoices(answer: string): string[] {
       closing = step ?? line
     }
     const picks: string[] = []
+    // The sentences each kind came from.
+    const from = { picks: [] as string[], said: [] as string[] }
     const said = sentences(line).flatMap(s => {
       const body = s.replace(/^\W*next\b(?:[^:"“]*:\W*(?=\w)|\W+)/i, '')
       const pick = PICK.exec(body)
-      if (pick) picks.push(...splitOptions(pick[1]!))
-      return quotedReplies(body)
+      const options = pick ? splitOptions(pick[1]!) : []
+      if (options.length) from.picks.push(s)
+      picks.push(...options)
+      const replies = quotedReplies(body)
+      if (replies.length) from.said.push(s)
+      return replies
     })
-    named.push(picks, said)
+    named.push(found('pick', from.picks.join(' '), picks), found('quoted-reply', from.said.join(' '), said))
     // An earlier Next: is a step already taken.
-    if (step) next = said.length || picks.length ? [] : nextReply(step)
+    if (step) {
+      next = said.length || picks.length ? [] : nextReply(step)
+      nextLine = line
+    }
   })
 
   // Only the question the answer closes on: mid-answer Claude answers it, or it is prose.
@@ -305,30 +336,57 @@ export function findChoices(answer: string): string[] {
   const either = isLast ? eitherOr(question) : []
   const yesNo = either.length || !isLast ? [] : said.map(withoutLeadIn).filter(q => q.endsWith('?') && YES_NO.test(q))
   const isYesNo = !offers && yesNo.length === 1 && !/\sor\s/i.test(yesNo[0]!.replace(PLAIN_OR, ''))
-  if (yesNo.length) bare.push(isYesNo ? ['Yes', 'No'] : [])
-  if (next?.length) bare.push(next)
+  if (yesNo.length) bare.push(found('yes-no', yesNo[0]!, isYesNo ? ['Yes', 'No'] : []))
+  if (next?.length) bare.push(found('next-step', nextLine, next))
 
   for (const l of lists) {
     const intro = sentences(l.intro).at(-1) ?? ''
-    const isAsked = LIST_ASK.test(intro) || (lists.length === 1 && LIST_ASK.test(sentences(l.after ?? '').at(-1) ?? ''))
+    const after = sentences(l.after ?? '').at(-1) ?? ''
+    const isAskedAbove = LIST_ASK.test(intro)
+    const isAsked = isAskedAbove || (lists.length === 1 && LIST_ASK.test(after))
     // What is still open is a status under an answer that closes on an offer of its own.
     const isOpen = !isAsked && !isYesNo && LIST_OPEN.test(intro)
-    if (!SPEAKER.test(l.intro) && ((isAsked && l.items.length > 1) || isOpen)) named[l.at] = itemReplies(l.items, isOpen, unmask)
+    if (!SPEAKER.test(l.intro) && ((isAsked && l.items.length > 1) || isOpen)) {
+      const texts = itemReplies(l.items, isOpen, unmask)
+      named[l.at] = { rule: 'list', ask: isAskedAbove || isOpen ? intro : after, choices: texts.map((text, i) => ({ text, source: plain(l.items[i]!) })) }
+    }
   }
 
-  named.push(either)
+  named.push(found('either-or', question, either))
 
-  const out: string[] = []
+  const why = (set: Found, source: string): Why => ({ rule: set.rule, source: shown(source), ...(set.ask && { ask: shown(set.ask) }) })
+  const out: Choice[] = []
   for (const set of named) {
-    const texts = set.map(s => unmask(s).trim()).filter((t, i, all) => all.findIndex(o => o.toLowerCase() === t.toLowerCase()) === i)
-    const fresh = texts.filter(t => !out.some(o => o.toLowerCase() === t.toLowerCase()))
+    const all = set.choices
+      .map(c => ({ ...c, text: unmask(c.text).trim() }))
+      .filter((c, i, every) => every.findIndex(o => o.text.toLowerCase() === c.text.toLowerCase()) === i)
+    const texts = all.map(c => c.text)
+    const fresh = all.filter(c => !out.some(o => o.text.toLowerCase() === c.text.toLowerCase()))
     // The text may come from a file or a page Claude quoted, and a click sends it as the person's prompt. So it opens as plain words, a
     // file name, an amount or a #ref: never with a prefix the prompt reads as a command (/, !, @, &, "# "). One option that cannot
     // be a button takes its set with it: what is left would hide a choice.
-    if (texts.every(t => /^(?:[\p{L}\p{N}_.]|\$\d|#\d)/u.test(t) && t.length <= MAX_CHARS) && out.length + fresh.length <= MAX) out.push(...fresh)
+    if (texts.every(t => /^(?:[\p{L}\p{N}_.]|\$\d|#\d)/u.test(t) && t.length <= MAX_CHARS) && out.length + fresh.length <= MAX) {
+      out.push(...fresh.map(c => ({ text: c.text, ...why(set, c.source) })))
+    }
   }
   // "Yes" and "Done" do not say what they answer, so they appear only when the answer asks one thing.
-  return out.length || bare.length !== 1 ? out : bare[0]!
+  return out.length || bare.length !== 1 ? out : bare[0]!.choices.map(c => ({ text: c.text, ...why(bare[0]!, c.source) }))
+}
+
+/** The rule as the band names it, the way a person would say where the button came from. */
+const RULE_NAMES: Record<Rule, string> = {
+  'yes-no': 'a yes/no question',
+  'either-or': 'an either/or question',
+  pick: 'a "pick one" line',
+  'quoted-reply': 'a reply Claude told you to say',
+  'next-step': 'the Next: line',
+  list: 'a list',
+}
+
+/** One line on why a button was shown: the rule, then the sentence it came from. */
+export function describeWhy(w: Why): string {
+  const rule = w.rule === 'list' && w.ask ? `a list ("${w.ask}")` : RULE_NAMES[w.rule]
+  return `from ${rule}: "${w.source}"`
 }
 
 // The band's labels use the same Fraktur letters as the GH and Compact buttons.
@@ -361,6 +419,13 @@ async function audit($: EngineInterface, kind: 'turn' | 'click', turnId: string,
   }
 }
 
+/** The why line for the focused Button, when the ring is on one of ours and its reason belongs to this list. */
+function whyFocused(list: Choices, why: readonly Why[], key: string): string | undefined {
+  const i = /^choice-(\d+)$/.exec(key)?.[1]
+  const w = i === undefined || why.length !== list.length ? undefined : why[Number(i)]
+  return w && describeWhy(w)
+}
+
 async function choose($: EngineInterface, text: string, log: boolean): Promise<void> {
   const turnId = await read($, shownFor)
   // The press that empties the list is the one that sends; a second press before the redraw finds nothing to claim.
@@ -386,8 +451,11 @@ export const register: Register = (on, options) => {
 
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
-      const list = e.reason === 'answer' && !(await read($, boxed)) ? findChoices(e.answer) : []
+      const offered = e.reason === 'answer' && !(await read($, boxed)) ? explainChoices(e.answer) : []
+      const list = offered.map(c => c.text)
       await update($, boxed, () => false)
+      await update($, focused, () => '')
+      await update($, reasons, () => offered.map(({ text: _, ...w }) => w))
       await update($, choices, () => list)
       await update($, shownFor, () => e.turnId)
       if (log && e.reason === 'answer') void audit($, 'turn', e.turnId, { answer: e.answer, choices: list })
@@ -400,11 +468,21 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  // The band's focus ring moving, onto one of these Buttons or anything else in the band. Heard for every plugin's
+  // elements, so the ring moving to another mod's row clears ours.
+  on('ui.focus', { component: 'AbovePrompt', plugin: '*' }, async ($, e, next) => {
+    const result = await next(e)
+    if (result.deny === undefined) await update($, focused, () => (e.plugin === 'next-action-hero' && e.element) || '')
+    return result
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const below = await next(e)
     const list = await read($, choices)
     if (!list.length || e.props.hasSurvey || e.props.isWorking) return below
     const { Box, Button, Text } = $.ui.resolve(e)
+    // While the person tabs through the buttons, the terminal says where the focused one came from.
+    const why = e.surface === 'terminal' && e.props.isFocused ? whyFocused(list, await read($, reasons), await read($, focused)) : undefined
     return (
       <Box flexDirection="column">
         <Box flexWrap="wrap" gap={1}>
@@ -415,6 +493,11 @@ export const register: Register = (on, options) => {
           {/* The terminal draws buttons as [ label ] with no sign they take focus. */}
           {e.surface === 'terminal' && <Text dimColor>ctrl+x tab to pick</Text>}
         </Box>
+        {why !== undefined && (
+          <Text dimColor wrap="truncate-end">
+            {why}
+          </Text>
+        )}
         {below}
       </Box>
     )

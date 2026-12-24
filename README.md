@@ -138,6 +138,8 @@ Yes, No, Done, Go ahead and It worked appear only when the reply asks one thing.
 
 The buttons clear when you send a prompt, and stay hidden while Claude works. Labels are drawn in Fraktur; the click sends the plain text. In the terminal, press ctrl+x tab to focus the buttons, then Enter. In Desktop, the buttons stay hidden when the app's own next-step box has some.
 
+While a button has the focus in the terminal, a dim line under the buttons says why it is there: the kind of choice it came from and the sentence of Claude's reply it was read from, for example `from a yes/no question: "Should I push it?"`. Desktop does not show this line yet.
+
 Install, at the Claude Code prompt:
 
 ```
