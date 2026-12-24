@@ -4,6 +4,8 @@ import type { Register, EngineInterface } from 'claude-code'
 import type { Item, Kind, Nav, Sort, State, Who } from '../types'
 
 const PANE = 'github'
+// The full navigator, an artifact read through the claude.ai GitHub connector; Desktop's pane draws only buttons and links
+const NAVIGATOR = 'https://claude.ai/artifact/Y1K4vraWrAd26us8YLNZtb'
 const ALL = '*'
 const PAGE = 30
 const nav = atom(
@@ -346,6 +348,7 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column">
+        <Link href={NAVIGATOR} label="Open GitHub Navigator" />
         <Select
           key="owner"
           label="Owner"
