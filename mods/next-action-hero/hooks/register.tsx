@@ -319,16 +319,20 @@ export function findChoices(answer: string, max: number = MAX): string[] {
   named.push(either)
 
   const out: string[] = []
+  // A set that would make a button but does not fit: a bare Yes or Done would stand in for it.
+  let dropped = false
   for (const set of named) {
     const texts = set.map(s => unmask(s).trim()).filter((t, i, all) => all.findIndex(o => o.toLowerCase() === t.toLowerCase()) === i)
     const fresh = texts.filter(t => !out.some(o => o.toLowerCase() === t.toLowerCase()))
     // The text may come from a file or a page Claude quoted, and a click sends it as the person's prompt. So it opens as plain words, a
     // file name, an amount or a #ref: never with a prefix the prompt reads as a command (/, !, @, &, "# "). One option that cannot
     // be a button takes its set with it: what is left would hide a choice.
-    if (texts.every(t => /^(?:[\p{L}\p{N}_.]|\$\d|#\d)/u.test(t) && t.length <= MAX_CHARS) && out.length + fresh.length <= max) out.push(...fresh)
+    if (!texts.every(t => /^(?:[\p{L}\p{N}_.]|\$\d|#\d)/u.test(t) && t.length <= MAX_CHARS)) continue
+    if (out.length + fresh.length <= max) out.push(...fresh)
+    else dropped = true
   }
   // "Yes" and "Done" do not say what they answer, so they appear only when the answer asks one thing.
-  return out.length || bare.length !== 1 ? out : bare[0]!
+  return out.length || bare.length !== 1 || dropped ? out : bare[0]!
 }
 
 // The band's labels use the same Fraktur letters as the GH and Compact buttons.

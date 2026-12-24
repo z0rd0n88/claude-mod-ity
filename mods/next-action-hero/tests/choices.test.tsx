@@ -776,6 +776,19 @@ describe('settings', () => {
     expect(findChoices(ANSWER, 2)).toEqual(['Yes', 'No'])
   })
 
+  test('a set left out for size lets no bare Yes, No or Done stand in for it', () => {
+    const asked = 'Pick one: merge, rebase or squash. Should I start now?'
+    expect(findChoices(asked)).toEqual(['merge', 'rebase', 'squash'])
+    expect(findChoices(asked, 3)).toEqual(['merge', 'rebase', 'squash'])
+    expect(findChoices(asked, 2)).toEqual([])
+    const below = 'Pick one: merge, rebase or squash.\n\nShould I push it?'
+    expect(findChoices(below, 3)).toEqual(['merge', 'rebase', 'squash'])
+    expect(findChoices(below, 2)).toEqual([])
+    const next = 'Pick one: merge, rebase or squash.\n\nNext: run the migration on staging.'
+    expect(findChoices(next, 2)).toEqual([])
+    expect(findChoices('Which should I do next?\n- merge\n- rebase\n- squash', 2)).toEqual([])
+  })
+
   test('maxButtons reaches the band', { options: { maxButtons: 3 } }, async ($, on) => {
     on('turn.complete', () => ({ text: '' }))
     await $.turn.complete({ ...done, answer: 'Pick one: merge, rebase, squash or cherry-pick.' })
