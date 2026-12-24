@@ -9,6 +9,8 @@ const choices = atom({ plugin: 'next-action-hero', key: 'choices' } as const, []
 const shownFor = atom({ plugin: 'next-action-hero', key: 'turnId' } as const, '')
 // Set when this turn gave Desktop's next-step box its own buttons.
 const boxed = atom({ plugin: 'next-action-hero', key: 'boxed' } as const, false)
+// Why the mod is off for this session, or '' while it works. See turnOff.
+const apiGap = atom({ plugin: 'next-action-hero', key: 'apiGap' } as const, '')
 
 const MAX = 8
 // A button shows its whole text, the exact prompt a click sends; a longer choice is never drawn.
@@ -374,6 +376,35 @@ async function choose($: EngineInterface, text: string, log: boolean): Promise<v
   await $.prompt.submit({ text, asUser: true })
 }
 
+/**
+ * The plugin API is early access and can change between Claude Code releases. `claude plugin validate` rules out feature
+ * checks on $ (it is spelled $.noun.event(...) at every call), so the mod checks what the engine hands it instead: a finished
+ * turn, the band's components. When one of those is not what the mod expects, or reading a turn throws, the mod draws no
+ * buttons for the rest of the session and says why in one line of the transcript, the first time only.
+ * Claude Code's own turn, prompt and band carry on. Every step is caught: the API that changed may be the one used here.
+ */
+async function turnOff($: EngineInterface, why: string): Promise<void> {
+  let isFirst = false
+  try {
+    await update($, apiGap, was => {
+      isFirst = !was
+      return was || why
+    })
+    await update($, choices, () => [])
+  } catch {
+    // The atoms are part of the API too. Without them nothing records that the line was said, so it may repeat.
+    isFirst = true
+  }
+  if (!isFirst) return
+  try {
+    await $.ui.log(`next-action-hero: off for this session (${why}). The plugin API may have changed: claude plugin update next-action-hero@claude-mod-ity`)
+  } catch {
+    // Nowhere left to say it.
+  }
+}
+
+const reason = (err: unknown): string => (err instanceof Error ? err.message : String(err)).slice(0, 200)
+
 export const register: Register = (on, options) => {
   const log = options.log === true
 
@@ -386,11 +417,21 @@ export const register: Register = (on, options) => {
 
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
-      const list = e.reason === 'answer' && !(await read($, boxed)) ? findChoices(e.answer) : []
-      await update($, boxed, () => false)
-      await update($, choices, () => list)
-      await update($, shownFor, () => e.turnId)
-      if (log && e.reason === 'answer') void audit($, 'turn', e.turnId, { answer: e.answer, choices: list })
+      try {
+        if (await read($, apiGap)) {
+          // Off for this session: nothing to show.
+        } else if (e.reason === 'answer' && typeof e.answer !== 'string') {
+          await turnOff($, 'a finished turn has no answer text')
+        } else {
+          const list = e.reason === 'answer' && !(await read($, boxed)) ? findChoices(e.answer) : []
+          await update($, boxed, () => false)
+          await update($, choices, () => list)
+          await update($, shownFor, () => e.turnId)
+          if (log && e.reason === 'answer') void audit($, 'turn', e.turnId, { answer: e.answer, choices: list })
+        }
+      } catch (err) {
+        await turnOff($, reason(err))
+      }
     }
     return next(e)
   })
@@ -404,7 +445,11 @@ export const register: Register = (on, options) => {
     const below = await next(e)
     const list = await read($, choices)
     if (!list.length || e.props.hasSurvey || e.props.isWorking) return below
-    const { Box, Button, Text } = $.ui.resolve(e)
+    const { Box, Button, Text } = ($.ui.resolve(e) ?? {}) as Partial<ReturnType<typeof $.ui.resolve>>
+    if (!Box || !Button || !Text) {
+      void turnOff($, 'the band has no Box, Button or Text to draw with')
+      return below
+    }
     return (
       <Box flexDirection="column">
         <Box flexWrap="wrap" gap={1}>

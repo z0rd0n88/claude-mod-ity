@@ -144,15 +144,41 @@ Install, at the Claude Code prompt:
 /plugin install next-action-hero --marketplace z0rd0n88/claude-mod-ity
 ```
 
-Then start a new session. Seen working live on Claude Code 2.1.355 in the terminal and 2.1.332 in Desktop. Mods use an early-access plugin API that can change between releases.
+The `--marketplace` flag adds this repo as a marketplace the first time. Then start a new session: the buttons appear the next time a reply of Claude's ends in a choice. Nothing shows until then, and nothing shows after a reply that offers no choice.
 
-To update: `claude plugin marketplace update claude-mod-ity`, then `claude plugin update next-action-hero@claude-mod-ity`, then restart your sessions.
+### Using it
 
-To load it from a clone, set this in the `env` block of `~/.claude/settings.json`:
+- **Terminal:** the buttons sit in a row above the prompt, with a dim `ctrl+x tab to pick` after them. Press ctrl+x then tab to focus the first button, then Enter to send it. In fullscreen mode you can also click a button.
+- **Claude Desktop, Code tab:** click a button. When the app's own next-step box offers buttons for that reply, this band stays hidden so you get one set, not two.
+
+A click sends the text at once, as if you had typed it and pressed Enter. There is no step where it waits for you to edit it, so read the button first.
+
+### Turning it off
+
+- For good, or until you turn it back on: `claude plugin disable next-action-hero@claude-mod-ity` in a shell, then start a new session. `claude plugin enable next-action-hero@claude-mod-ity` brings it back.
+- To remove it: `claude plugin uninstall next-action-hero@claude-mod-ity`.
+- To hide it for a moment: the [band-toggle](#band-toggle) mod's `👀` button hides every mod's band above the prompt, this one included, until you click it again.
+- If you loaded it from a clone, take its folder out of `CLAUDE_CODE_PLUGIN_DIRS` (below) and start a new session.
+
+### Updating
+
+`claude plugin marketplace update claude-mod-ity`, then `claude plugin update next-action-hero@claude-mod-ity`, then restart your sessions.
+
+To load it from a clone instead, set this in the `env` block of `~/.claude/settings.json`:
 
 ```json
 "CLAUDE_CODE_PLUGIN_DIRS": "/path/to/claude-mod-ity/mods/next-action-hero"
 ```
+
+### Claude Code versions
+
+| Where | Claude Code | How it was checked |
+|---|---|---|
+| Terminal | 2.1.355 | Used live |
+| Claude Desktop, Code tab | 2.1.332 | Used live |
+| Automated tests | The latest release on npm at the time of each CI run | `scripts/check.sh` in [CI](.github/workflows/check.yml); the run does not record the version number |
+
+Other versions have not been tried. Mods use an early-access plugin API that can change between Claude Code releases. If a finished reply or the parts the band draws with stop looking the way the mod expects, or reading a reply fails, the mod draws no buttons for the rest of that session and adds one dim line to the transcript that starts `next-action-hero: off for this session` and says why. The rest of Claude Code works as before. Updating the mod is the first thing to try; if the line comes back on the latest version, an [issue](https://github.com/z0rd0n88/claude-mod-ity/issues) with that line helps.
 
 ### Log
 
