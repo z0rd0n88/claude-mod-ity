@@ -132,11 +132,11 @@ It leaves out what it can recognize as not an offer:
 - A whole reply that holds raw HTML, or a code block with no clear end.
 - A question Claude goes on to answer, and an "A or B" question that does not split into two clear replies.
 - A Next: step that needs your own words ("paste the output", "give me the key") or that you should not take yet ("wait for CI", "don't merge").
-- A whole set of options when one of them starts like a command (`/`, `!`, `@`, `&`), is over 160 characters, or does not fit in the 8 buttons.
+- A whole set of options when one of them starts like a command (`/`, `!`, `@`, `&`), is over 160 characters, or does not fit in the 8 buttons (fewer if you set **Most buttons at once**).
 
 Yes, No, Done, Go ahead and It worked appear only when the reply asks one thing.
 
-The buttons clear when you send a prompt, and stay hidden while Claude works. Labels are drawn in Fraktur; the click sends the plain text. In the terminal, press ctrl+x tab to focus the buttons, then Enter. In Desktop, the buttons stay hidden when the app's own next-step box has some.
+The buttons clear when you send a prompt, and stay hidden while Claude works. Labels are drawn in Fraktur; the click sends the plain text. In the terminal, press ctrl+x tab to focus the buttons, then Enter. In Desktop, the buttons stay hidden when the app's own next-step box has some, unless you change that in Settings below.
 
 Install, at the Claude Code prompt:
 
@@ -153,6 +153,19 @@ To load it from a clone, set this in the `env` block of `~/.claude/settings.json
 ```json
 "CLAUDE_CODE_PLUGIN_DIRS": "/path/to/claude-mod-ity/mods/next-action-hero"
 ```
+
+### Settings
+
+Run `/plugin configure next-action-hero@claude-mod-ity`. Each setting starts at the mod's usual behaviour, so you only change what bothers you:
+
+| Setting | Default | Choices |
+|---|---|---|
+| **Where to show the buttons** | everywhere | everywhere, terminal, desktop |
+| **Most buttons at once** | 8 | 2 to 8. A set of options that would go past it is left out whole, never cut short. |
+| **Beside Desktop's next-step box** | hide | hide, show |
+| **Log answers and clicks** | off | see Log below |
+
+If a change does not show at once, start a new session.
 
 ### Log
 

@@ -8,6 +8,35 @@
   "license": "MIT",
   "types": "./types/index.d.ts",
   "userConfig": {
+    "surfaces": {
+      "type": "string",
+      "title": "Where to show the buttons",
+      "description": "everywhere: every app that draws the band. terminal: only the terminal. desktop: only Claude Desktop.",
+      "options": [
+        "everywhere",
+        "terminal",
+        "desktop"
+      ],
+      "default": "everywhere"
+    },
+    "maxButtons": {
+      "type": "number",
+      "title": "Most buttons at once",
+      "description": "From 2 to 8. A set of options that would go past it is left out whole, never cut short.",
+      "min": 2,
+      "max": 8,
+      "default": 8
+    },
+    "besideDesktopBox": {
+      "type": "string",
+      "title": "Beside Desktop's next-step box",
+      "description": "hide: no buttons when the app's own next-step box has some. show: draw them anyway.",
+      "options": [
+        "hide",
+        "show"
+      ],
+      "default": "hide"
+    },
     "log": {
       "type": "boolean",
       "title": "Log answers and clicks",

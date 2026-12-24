@@ -234,8 +234,8 @@ function itemReplies(items: string[], isDecision: boolean, unmask: (s: string) =
   })
 }
 
-/** Every choice the answer offers, in reading order, de-duplicated. */
-export function findChoices(answer: string): string[] {
+/** Every choice the answer offers, in reading order, de-duplicated, at most `max` of them. */
+export function findChoices(answer: string, max: number = MAX): string[] {
   const code: string[] = []
   const unmask = (s: string): string => s.replace(/[\ue000-\uf8ff]/g, c => code[c.charCodeAt(0) - 0xe000] ?? '')
   const lines = spoken(answer, code)
@@ -325,7 +325,7 @@ export function findChoices(answer: string): string[] {
     // The text may come from a file or a page Claude quoted, and a click sends it as the person's prompt. So it opens as plain words, a
     // file name, an amount or a #ref: never with a prefix the prompt reads as a command (/, !, @, &, "# "). One option that cannot
     // be a button takes its set with it: what is left would hide a choice.
-    if (texts.every(t => /^(?:[\p{L}\p{N}_.]|\$\d|#\d)/u.test(t) && t.length <= MAX_CHARS) && out.length + fresh.length <= MAX) out.push(...fresh)
+    if (texts.every(t => /^(?:[\p{L}\p{N}_.]|\$\d|#\d)/u.test(t) && t.length <= MAX_CHARS) && out.length + fresh.length <= max) out.push(...fresh)
   }
   // "Yes" and "Done" do not say what they answer, so they appear only when the answer asks one thing.
   return out.length || bare.length !== 1 ? out : bare[0]!
@@ -374,10 +374,34 @@ async function choose($: EngineInterface, text: string, log: boolean): Promise<v
   await $.prompt.submit({ text, asUser: true })
 }
 
-export const register: Register = (on, options) => {
-  const log = options.log === true
+/**
+ * The userConfig options in plugin.json, each defaulting to what the mod did before it had them. A value the engine did not hand
+ * over, or one outside the manifest's options or range, reads as that default: the first of `values`.
+ */
+export interface Settings {
+  surfaces: 'everywhere' | 'terminal' | 'desktop'
+  maxButtons: number
+  besideDesktopBox: 'hide' | 'show'
+  log: boolean
+}
 
-  // Desktop's next-step box (the app's wrap_up tool) draws its own buttons when it has actions; the band yields to it.
+export function settings(options: Readonly<Record<string, unknown>>): Settings {
+  const pick = <T extends string>(value: unknown, values: readonly T[]): T => (values.includes(value as T) ? (value as T) : values[0]!)
+  const max = typeof options.maxButtons === 'number' && Number.isFinite(options.maxButtons) ? Math.round(options.maxButtons) : MAX
+  return {
+    surfaces: pick(options.surfaces, ['everywhere', 'terminal', 'desktop'] as const),
+    // Two at least: Yes and No are one set.
+    maxButtons: Math.min(MAX, Math.max(2, max)),
+    besideDesktopBox: pick(options.besideDesktopBox, ['hide', 'show'] as const),
+    log: options.log === true,
+  }
+}
+
+export const register: Register = (on, options) => {
+  const { surfaces, maxButtons, besideDesktopBox, log } = settings(options)
+
+  // Desktop's next-step box (the app's wrap_up tool) draws its own buttons when it has actions; the band yields to it unless
+  // besideDesktopBox is show.
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
     const result = await next(e)
     if (e.agentId === undefined && e.actions?.length && result.deny === undefined && !result.isError) await update($, boxed, () => true)
@@ -386,7 +410,8 @@ export const register: Register = (on, options) => {
 
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
-      const list = e.reason === 'answer' && !(await read($, boxed)) ? findChoices(e.answer) : []
+      const yields = besideDesktopBox === 'hide' && (await read($, boxed))
+      const list = e.reason === 'answer' && !yields ? findChoices(e.answer, maxButtons) : []
       await update($, boxed, () => false)
       await update($, choices, () => list)
       await update($, shownFor, () => e.turnId)
@@ -403,7 +428,7 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const below = await next(e)
     const list = await read($, choices)
-    if (!list.length || e.props.hasSurvey || e.props.isWorking) return below
+    if (!list.length || e.props.hasSurvey || e.props.isWorking || (surfaces !== 'everywhere' && (e.surface ?? 'desktop') !== surfaces)) return below
     const { Box, Button, Text } = $.ui.resolve(e)
     return (
       <Box flexDirection="column">

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { findChoices } from '../hooks/register'
+import { findChoices, settings } from '../hooks/register'
 
 const BAND = {
   plugin: 'next-action-hero',
@@ -750,5 +750,88 @@ describe('the band', () => {
     const after = await $.ui.mount({ ...BAND, surface: 'desktop' })
     expect(await after.find({ type: 'Button' })).toBeUndefined()
     await after.unmount()
+  })
+})
+
+describe('settings', () => {
+  const ANSWER = 'Should I push it?'
+  const done = { durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as const
+
+  test('with nothing set, every setting reads as what the mod did before it had settings', () => {
+    expect(settings({})).toEqual({ surfaces: 'everywhere', maxButtons: 8, besideDesktopBox: 'hide', log: false })
+  })
+
+  test('a value outside the manifest’s options or range reads as its default, and maxButtons stays from 2 to 8', () => {
+    expect(settings({ surfaces: 'mobile', besideDesktopBox: 'fill', log: 'true', maxButtons: Number.NaN })).toEqual(settings({}))
+    expect(settings({ maxButtons: '3' }).maxButtons).toBe(8)
+    expect(settings({ maxButtons: 1 }).maxButtons).toBe(2)
+    expect(settings({ maxButtons: 40 }).maxButtons).toBe(8)
+    expect(settings({ maxButtons: 4.6 }).maxButtons).toBe(5)
+  })
+
+  test('maxButtons leaves out a set that would pass it whole, and keeps a later one that fits', () => {
+    const answer = 'Pick one: merge, rebase, squash or cherry-pick. Reply "later" or "never".'
+    expect(findChoices(answer)).toEqual(['merge', 'rebase', 'squash', 'cherry-pick', 'later', 'never'])
+    expect(findChoices(answer, 3)).toEqual(['later', 'never'])
+    expect(findChoices(ANSWER, 2)).toEqual(['Yes', 'No'])
+  })
+
+  test('maxButtons reaches the band', { options: { maxButtons: 3 } }, async ($, on) => {
+    on('turn.complete', () => ({ text: '' }))
+    await $.turn.complete({ ...done, answer: 'Pick one: merge, rebase, squash or cherry-pick.' })
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await band.find({ type: 'Button' })).toBeUndefined()
+    await band.unmount()
+
+    await $.turn.complete({ ...done, turnId: 't2', answer: 'Pick one: merge, rebase or squash.' })
+    const fits = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await fits.find({ type: 'Button', key: 'choice-2' })).toBeDefined()
+    await fits.unmount()
+  })
+
+  test('by default the band shows on every surface', async ($, on) => {
+    on('turn.complete', () => ({ text: '' }))
+    await $.turn.complete({ ...done, answer: ANSWER })
+    for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
+      const band = await $.ui.mount({ ...BAND, surface })
+      expect(await band.find({ type: 'Button', key: 'choice-0' })).toBeDefined()
+      await band.unmount()
+    }
+  })
+
+  test('surfaces terminal shows the band only in the terminal, and leaves the other mods’ rows', { options: { surfaces: 'terminal' } }, async ($, on) => {
+    on('turn.complete', () => ({ text: '' }))
+    on('ui.render', (_, e) => {
+      const { Text } = _.ui.resolve(e)
+      return <Text>engine</Text>
+    })
+    await $.turn.complete({ ...done, answer: ANSWER })
+    const desktop = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await desktop.find({ type: 'Button' })).toBeUndefined()
+    expect(await desktop.find({ type: 'Text', text: 'engine' })).toBeDefined()
+    await desktop.unmount()
+    const terminal = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    expect(await terminal.find({ type: 'Button', key: 'choice-0' })).toBeDefined()
+    await terminal.unmount()
+  })
+
+  test('surfaces desktop shows the band only in Desktop', { options: { surfaces: 'desktop' } }, async ($, on) => {
+    on('turn.complete', () => ({ text: '' }))
+    await $.turn.complete({ ...done, answer: ANSWER })
+    for (const [surface, shows] of [['desktop', true], ['terminal', false], ['vscode', false]] as const) {
+      const band = await $.ui.mount({ ...BAND, surface })
+      expect(!!(await band.find({ type: 'Button', key: 'choice-0' }))).toBe(shows)
+      await band.unmount()
+    }
+  })
+
+  test('besideDesktopBox show draws the band even when Desktop’s next-step box has buttons', { options: { besideDesktopBox: 'show' } }, async ($, on) => {
+    on('turn.complete', () => ({ text: '' }))
+    on('tool.call', () => ({ result: { content: [] } }))
+    await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Fixed.', ask: 'Merge it?', actions: [{ label: 'Yes, merge' }] })
+    await $.turn.complete({ ...done, answer: 'Should I merge it?' })
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await band.find({ type: 'Button', key: 'choice-0' })).toBeDefined()
+    await band.unmount()
   })
 })
