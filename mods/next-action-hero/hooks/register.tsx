@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Choices } from '../types'
 
-// The choices Claude's last answer offered, each one the exact text a click sends.
+// The choices Claude's last answer offered, each one the exact text a click sends or puts in the prompt.
 const choices = atom({ plugin: 'next-action-hero', key: 'choices' } as const, [] as Choices)
 // The turn those choices came from, so a click's log entry names the reply it answered.
 const shownFor = atom({ plugin: 'next-action-hero', key: 'turnId' } as const, '')
@@ -11,7 +11,7 @@ const shownFor = atom({ plugin: 'next-action-hero', key: 'turnId' } as const, ''
 const boxed = atom({ plugin: 'next-action-hero', key: 'boxed' } as const, false)
 
 const MAX = 8
-// A button shows its whole text, the exact prompt a click sends; a longer choice is never drawn.
+// A button shows its whole text, the exact text a click puts in the prompt; a longer choice is never drawn.
 const MAX_CHARS = 160
 // Past this a line is data, and the patterns below slow down on it.
 const MAX_LINE = 2000
@@ -322,9 +322,9 @@ export function findChoices(answer: string): string[] {
   for (const set of named) {
     const texts = set.map(s => unmask(s).trim()).filter((t, i, all) => all.findIndex(o => o.toLowerCase() === t.toLowerCase()) === i)
     const fresh = texts.filter(t => !out.some(o => o.toLowerCase() === t.toLowerCase()))
-    // The text may come from a file or a page Claude quoted, and a click sends it as the person's prompt. So it opens as plain words, a
-    // file name, an amount or a #ref: never with a prefix the prompt reads as a command (/, !, @, &, "# "). One option that cannot
-    // be a button takes its set with it: what is left would hide a choice.
+    // The text may come from a file or a page Claude quoted, and one Enter then sends it as the person's prompt. So it opens as
+    // plain words, a file name, an amount or a #ref: never with a prefix the prompt reads as a command (/, !, @, &, "# "). One
+    // option that cannot be a button takes its set with it: what is left would hide a choice.
     if (texts.every(t => /^(?:[\p{L}\p{N}_.]|\$\d|#\d)/u.test(t) && t.length <= MAX_CHARS) && out.length + fresh.length <= MAX) out.push(...fresh)
   }
   // "Yes" and "Done" do not say what they answer, so they appear only when the answer asks one thing.
@@ -361,6 +361,9 @@ async function audit($: EngineInterface, kind: 'turn' | 'click', turnId: string,
   }
 }
 
+// The replies this mod writes itself. Every other choice is text from Claude's reply.
+const OWN_REPLIES = new Set(['Yes', 'No', 'Done', 'Go ahead', 'It worked', 'It didn’t work'])
+
 async function choose($: EngineInterface, text: string, log: boolean): Promise<void> {
   const turnId = await read($, shownFor)
   // The press that empties the list is the one that sends; a second press before the redraw finds nothing to claim.
@@ -371,7 +374,15 @@ async function choose($: EngineInterface, text: string, log: boolean): Promise<v
   })
   if (!shown.includes(text)) return
   if (log) void audit($, 'click', turnId, { picked: text, choices: shown })
-  await $.prompt.submit({ text, asUser: true })
+  if (OWN_REPLIES.has(text)) {
+    await $.prompt.submit({ text, asUser: true })
+    return
+  }
+  // The reply may quote a file or a web page, and nothing here can always tell. So you see the text in the box and send it yourself.
+  // Appended, so a draft you typed stays.
+  const { text: draft } = await $.prompt.read()
+  const { isFilled } = await $.prompt.fill({ text: draft.trim() ? `\n${text}` : text, mode: 'append' })
+  if (!isFilled) await update($, choices, list => (list.length ? list : shown))
 }
 
 export const register: Register = (on, options) => {
@@ -409,7 +420,7 @@ export const register: Register = (on, options) => {
       <Box flexDirection="column">
         <Box flexWrap="wrap" gap={1}>
           {list.map((c, i) => (
-            // Only the label is Fraktur; the click sends the plain choice.
+            // Only the label is Fraktur; the click uses the plain choice.
             <Button key={`choice-${i}`} label={fraktur(c)} onPress={() => void choose($, c, log)} />
           ))}
           {/* The terminal draws buttons as [ label ] with no sign they take focus. */}

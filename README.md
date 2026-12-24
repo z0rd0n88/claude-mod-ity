@@ -108,7 +108,7 @@ The command is queued like a typed one, so a click mid-turn compacts when the tu
 
 ## next-action-hero
 
-Claude's replies often end in a choice: "Should I push it?", "Merge now, or wait for review?", "Which one: A, B or C?". next-action-hero reads the reply and puts those choices above the prompt as buttons. A click sends that text as your prompt; the transcript marks it as sent by the plugin, and `@file` mentions in it are not expanded.
+Claude's replies often end in a choice: "Should I push it?", "Merge now, or wait for review?", "Which one: A, B or C?". next-action-hero reads the reply and puts those choices above the prompt as buttons. A click on one puts its text in your prompt box, and you press Enter to send it. Yes, No, Done, Go ahead, It worked and It didn't work are sent at once.
 
 It works in the terminal and in the Claude Desktop Code tab. It reads the reply with plain pattern matching: no model call, no network, no cost. English only.
 
@@ -124,7 +124,7 @@ It works in the terminal and in the Claude Desktop Code tab. It reads the reply 
 | Next: a check ("check", "confirm", "try", "tell me if") | It worked, It didn't work |
 | Next: any other task ("restart that session") | Done |
 
-It guesses from wording, so a button can be wrong or missing. **Read a button before you click it:** if Claude quotes a file or a web page in plain prose, a button can hold that text.
+It guesses from wording, so a button can be wrong or missing. **Read the text before you press Enter:** if Claude quotes a file or a web page in plain prose, a button can hold that text.
 
 It leaves out what it can recognize as not an offer:
 
@@ -136,7 +136,7 @@ It leaves out what it can recognize as not an offer:
 
 Yes, No, Done, Go ahead and It worked appear only when the reply asks one thing.
 
-The buttons clear when you send a prompt, and stay hidden while Claude works. Labels are drawn in Fraktur; the click sends the plain text. In the terminal, press ctrl+x tab to focus the buttons, then Enter. In Desktop, the buttons stay hidden when the app's own next-step box has some.
+The buttons clear when you send a prompt, and stay hidden while Claude works. Labels are drawn in Fraktur; the click uses the plain text. A draft you already typed stays, and the click adds its text on a new line. In the terminal, press ctrl+x tab to focus the buttons, then Enter. In Desktop, the buttons stay hidden when the app's own next-step box has some.
 
 Install, at the Claude Code prompt:
 

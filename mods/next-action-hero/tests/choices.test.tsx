@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'claude-code/testing'
+import type { TestBody } from 'claude-code/testing'
 
 import { findChoices } from '../hooks/register'
 
@@ -516,6 +517,22 @@ describe('findChoices', () => {
   }
 })
 
+/** Answers the prompt box in the engine's place: what a click sent, and what it put in a box holding `draft`. */
+function answerPrompt(on: Parameters<TestBody>[1], draft: string, isFilled = true): { sent: string[]; filled: { text: string; mode?: string }[] } {
+  const sent: string[] = []
+  const filled: { text: string; mode?: string }[] = []
+  on('prompt.submit', (_, e) => {
+    sent.push(e.text)
+    return { text: e.text }
+  })
+  on('prompt.read', () => ({ value: { text: draft, cursor: draft.length } }))
+  on('prompt.fill', (_, e) => {
+    filled.push({ text: e.text, mode: e.mode })
+    return { isFilled, text: draft + e.text, cursor: 0 }
+  })
+  return { sent, filled }
+}
+
 describe('the band', () => {
   test('shows the last answer’s choices on Desktop and a click sends one as the prompt', async ($, on) => {
     const sent: string[] = []
@@ -542,14 +559,10 @@ describe('the band', () => {
     await band.unmount()
   })
 
-  test('labels are in Fraktur, gap capitals included, while a click sends the plain text', async ($, on) => {
-    const sent: string[] = []
+  // The text of a named choice comes from the reply, which may quote a file or a web page: you see it in the box before it is sent.
+  test('labels are in Fraktur, gap capitals included, while a click on reply text puts the plain text in the prompt box', async ($, on) => {
+    const { sent, filled } = answerPrompt(on, '')
     on('turn.complete', () => ({ text: '' }))
-    on('prompt.submit', (_, e) => {
-      sent.push(e.text)
-      return { text: e.text }
-    })
-
     await $.turn.complete({ answer: 'Pick one: Rebase or Close 18.', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
 
     const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
@@ -557,9 +570,52 @@ describe('the band', () => {
     expect(await band.find({ type: 'Button', key: 'choice-1', text: 'ℭ𝔩𝔬𝔰𝔢 18' })).toBeDefined()
 
     await band.press({ key: 'choice-1' })
-    for (let i = 0; i < 50 && !sent.length; i++) await Promise.resolve()
-    expect(sent).toEqual(['Close 18'])
+    for (let i = 0; i < 50 && !filled.length; i++) await Promise.resolve()
+    expect(filled).toEqual([{ text: 'Close 18', mode: 'append' }])
+    expect(sent).toEqual([])
+    expect(await band.find({ type: 'Button' })).toBeUndefined()
     await band.unmount()
+  })
+
+  test('the mod’s own replies are sent at once', async ($, on) => {
+    const { sent, filled } = answerPrompt(on, '')
+    on('turn.complete', () => ({ text: '' }))
+    const answers = [['Should I push it?', 2], ['Next: restart that session.', 1], ['Next: I’ll open the PR.', 1], ['Next: check the login page.', 2]] as const
+    for (const [answer, buttons] of answers) {
+      for (let n = 0; n < buttons; n++) {
+        await $.turn.complete({ answer, durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+        const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+        const before = sent.length
+        await band.press({ key: `choice-${n}` })
+        for (let i = 0; i < 50 && sent.length === before; i++) await Promise.resolve()
+        await band.unmount()
+      }
+    }
+    expect(sent).toEqual(['Yes', 'No', 'Done', 'Go ahead', 'It worked', 'It didn’t work'])
+    expect(filled).toEqual([])
+  })
+
+  test('a click keeps the draft you typed and adds the choice on a new line', async ($, on) => {
+    const { filled } = answerPrompt(on, 'half a thought')
+    on('turn.complete', () => ({ text: '' }))
+    await $.turn.complete({ answer: 'Say "push" and I will.', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await band.press({ key: 'choice-0' })
+    for (let i = 0; i < 50 && !filled.length; i++) await Promise.resolve()
+    await band.unmount()
+    expect(filled).toEqual([{ text: '\npush', mode: 'append' }])
+  })
+
+  test('when the box takes no text, the buttons come back and nothing is sent', async ($, on) => {
+    const { sent } = answerPrompt(on, '', false)
+    on('turn.complete', () => ({ text: '' }))
+    await $.turn.complete({ answer: 'Say "push" and I will.', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await band.press({ key: 'choice-0' })
+    for (let i = 0; i < 100; i++) await Promise.resolve()
+    expect(await band.find({ type: 'Button', key: 'choice-0' })).toBeDefined()
+    await band.unmount()
+    expect(sent).toEqual([])
   })
 
   test('writes no log unless the log setting is on', async ($, on) => {
@@ -590,7 +646,7 @@ describe('the band', () => {
       return { value: undefined }
     })
     on('turn.complete', () => ({ text: '' }))
-    on('prompt.submit', (_, e) => ({ text: e.text }))
+    answerPrompt(on, '')
 
     await $.turn.complete({ answer: 'Start search now, or not now?', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
     const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
