@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { findChoices } from '../hooks/register'
+import { boxCovers, findChoices } from '../hooks/register'
 
 const BAND = {
   plugin: 'next-action-hero',
@@ -516,6 +516,43 @@ describe('findChoices', () => {
   }
 })
 
+describe('boxCovers', () => {
+  test('a reply that names no choice is covered by any box', () => {
+    for (const c of ['Yes', 'No', 'Done', 'Go ahead', 'It worked', 'It didn’t work']) expect(boxCovers(c, ['Merge'])).toBe(true)
+  })
+
+  test('the same words match whatever the case, punctuation, plurals and filler', () => {
+    expect(boxCovers('merge', ['Merge it'])).toBe(true)
+    expect(boxCovers('Patch the parser', ['Yes, patch parser.'])).toBe(true)
+    expect(boxCovers('Start with #1042', ['#1042'])).toBe(true)
+    expect(boxCovers('Run test', ['Run tests'])).toBe(true)
+    expect(boxCovers('keep', ['Keep'])).toBe(true)
+  })
+
+  test('a two-word choice matches a box button one word longer or shorter', () => {
+    expect(boxCovers('Run tests', ['Run tests first'])).toBe(true)
+    expect(boxCovers('Rewrite the whole lexer', ['Rewrite lexer'])).toBe(true)
+  })
+
+  test('a different action is not covered', () => {
+    expect(boxCovers('squash', ['Merge', 'Rebase'])).toBe(false)
+    expect(boxCovers('Commit', ['Commit and push'])).toBe(false)
+    expect(boxCovers('Rebase', ['Rebase onto main'])).toBe(false)
+    expect(boxCovers('Patch the parser', ['Rewrite the lexer'])).toBe(false)
+  })
+
+  test('a negated action never matches its opposite', () => {
+    expect(boxCovers('Push', ['Don’t push'])).toBe(false)
+    expect(boxCovers('Skip the tests', ['Run the tests'])).toBe(false)
+    expect(boxCovers('Don’t push', ["Don't push yet"])).toBe(true)
+  })
+
+  test('a box with no readable labels covers nothing it cannot see', () => {
+    expect(boxCovers('squash', [])).toBe(false)
+    expect(boxCovers('squash', ['', '!!'])).toBe(false)
+  })
+})
+
 describe('the band', () => {
   test('shows the last answer’s choices on Desktop and a click sends one as the prompt', async ($, on) => {
     const sent: string[] = []
@@ -617,7 +654,7 @@ describe('the band', () => {
   })
 
   // Desktop's next-step box (the app's wrap_up tool) draws its own buttons; beside it the band got 8 clicks to the box's 103.
-  test('yields to Desktop’s next-step box when the turn gave it buttons, not when it gave only a recap', async ($, on) => {
+  test('beside Desktop’s next-step box a yes/no question shows nothing, and a recap alone leaves the band up', async ($, on) => {
     on('turn.complete', () => ({ text: '' }))
     on('tool.call', () => ({ result: { content: [] } }))
 
@@ -632,6 +669,59 @@ describe('the band', () => {
     const alone = await $.ui.mount({ ...BAND, surface: 'desktop' })
     expect(await alone.find({ type: 'Button', key: 'choice-0' })).toBeDefined()
     await alone.unmount()
+  })
+
+  test('beside Desktop’s next-step box the band shows only the choices the box lacks', async ($, on) => {
+    const sent: string[] = []
+    on('turn.complete', () => ({ text: '' }))
+    on('tool.call', () => ({ result: { content: [] } }))
+    on('prompt.submit', (_, e) => {
+      sent.push(e.text)
+      return { text: e.text }
+    })
+
+    await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Ready.', actions: [{ label: 'Merge it' }, { label: 'Rebase' }] })
+    await $.turn.complete({ answer: 'Pick one: merge, rebase or squash.', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await band.find({ type: 'Button', key: 'choice-0' })).toBeDefined()
+    expect(await band.find({ type: 'Button', key: 'choice-1' })).toBeUndefined()
+    await band.press({ key: 'choice-0' })
+    for (let i = 0; i < 50 && !sent.length; i++) await Promise.resolve()
+    await band.unmount()
+    expect(sent).toEqual(['squash'])
+  })
+
+  test('the box’s actions count for one turn, and a box with no labels still hides the band', async ($, on) => {
+    on('turn.complete', () => ({ text: '' }))
+    on('tool.call', () => ({ result: { content: [] } }))
+
+    await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Ready.', actions: [{ label: 'Merge' }, { label: 'Rebase' }, { label: 'Squash' }] })
+    await $.turn.complete({ answer: 'Pick one: merge, rebase or squash.', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+    const all = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await all.find({ type: 'Button' })).toBeUndefined()
+    await all.unmount()
+
+    await $.turn.complete({ answer: 'Pick one: merge, rebase or squash.', durationMs: 1, isAborted: false, turnId: 't2', reason: 'answer' })
+    const next = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await next.find({ type: 'Button', key: 'choice-2' })).toBeDefined()
+    await next.unmount()
+
+    await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Ready.', actions: [{}] })
+    await $.turn.complete({ answer: 'Pick one: merge, rebase or squash.', durationMs: 1, isAborted: false, turnId: 't3', reason: 'answer' })
+    const blank = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await blank.find({ type: 'Button' })).toBeUndefined()
+    await blank.unmount()
+  })
+
+  test('a box button with only an action text is matched by that text', async ($, on) => {
+    on('turn.complete', () => ({ text: '' }))
+    on('tool.call', () => ({ result: { content: [] } }))
+    await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Ready.', actions: [{ action: 'squash' }] })
+    await $.turn.complete({ answer: 'Pick one: merge, rebase or squash.', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+    const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await band.find({ type: 'Button', key: 'choice-1' })).toBeDefined()
+    expect(await band.find({ type: 'Button', key: 'choice-2' })).toBeUndefined()
+    await band.unmount()
   })
 
   test('a subagent’s answer and its wrap_up change nothing in the band', async ($, on) => {

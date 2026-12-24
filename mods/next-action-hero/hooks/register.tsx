@@ -9,6 +9,8 @@ const choices = atom({ plugin: 'next-action-hero', key: 'choices' } as const, []
 const shownFor = atom({ plugin: 'next-action-hero', key: 'turnId' } as const, '')
 // Set when this turn gave Desktop's next-step box its own buttons.
 const boxed = atom({ plugin: 'next-action-hero', key: 'boxed' } as const, false)
+// The text of those buttons, so the band shows only the choices the box leaves out.
+const boxActions = atom({ plugin: 'next-action-hero', key: 'boxActions' } as const, [] as Choices)
 
 const MAX = 8
 // A button shows its whole text, the exact prompt a click sends; a longer choice is never drawn.
@@ -331,6 +333,50 @@ export function findChoices(answer: string): string[] {
   return out.length || bare.length !== 1 ? out : bare[0]!
 }
 
+// Replies that name no choice. Beside the box they answer the same ask with less, so they never show there.
+const GENERIC = new Set(['yes', 'no', 'done', 'go ahead', 'it worked', 'it didnt work'])
+// Words that change nothing about what a button does: "Merge it" is "merge", "Yes, patch the parser" is "patch parser".
+const FILLER = new Set(['a', 'an', 'the', 'it', 'this', 'that', 'these', 'those', 'them', 'me', 'please', 'now', 'yes', 'ok', 'okay', 'sure', 'go', 'ahead', 'just', 'and', 'with', 'start'])
+// A word that turns an action around: "Don't push" is not "push".
+const NEGATION = /^(?:no|not|dont|never|skip|hold|cancel|stop|without)$/
+
+function words(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[’']/g, '')
+    .replace(/[^\p{L}\p{N}#]+/gu, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean)
+}
+
+// The words that say what a button does, with a plural's "s" dropped so "test" meets "tests".
+function meaning(text: string): string[] {
+  return words(text)
+    .filter(w => !FILLER.has(w))
+    .map(w => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w))
+}
+
+/**
+ * Whether one of the box's buttons already does what this choice does. Exact once case, punctuation and filler words are
+ * set aside, or the same words but one: "Patch the parser" is "Patch parser" and "Run tests" is "Run tests first", but
+ * "Commit" is not "Commit and push" and "Push" is never "Don't push".
+ */
+export function boxCovers(choice: string, actions: Choices): boolean {
+  if (GENERIC.has(words(choice).join(' '))) return true
+  const mine = meaning(choice)
+  if (!mine.length) return true
+  return actions.some(action => {
+    const theirs = meaning(action)
+    if (!theirs.length) return false
+    if (mine.some(w => NEGATION.test(w)) !== theirs.some(w => NEGATION.test(w))) return false
+    const [small, big] = mine.length <= theirs.length ? [mine, theirs] : [theirs, mine]
+    // One word over is close enough only when the shorter has two: "Commit" is not "Commit and push".
+    const slack = small.length >= 2 ? 1 : 0
+    return big.length - small.length <= slack && small.every(w => big.includes(w))
+  })
+}
+
 // The band's labels use the same Fraktur letters as the GH and Compact buttons.
 // Fraktur capitals C H I R Z sit in the letterlike block, not in the gaps of U+1D504..
 const CAPITAL_GAPS: Record<string, string> = { C: 'ℭ', H: 'ℌ', I: 'ℑ', R: 'ℜ', Z: 'ℨ' }
@@ -377,17 +423,25 @@ async function choose($: EngineInterface, text: string, log: boolean): Promise<v
 export const register: Register = (on, options) => {
   const log = options.log === true
 
-  // Desktop's next-step box (the app's wrap_up tool) draws its own buttons when it has actions; the band yields to it.
+  // Desktop's next-step box (the app's wrap_up tool) draws its own buttons when it has actions; the band keeps only what it lacks.
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
     const result = await next(e)
-    if (e.agentId === undefined && e.actions?.length && result.deny === undefined && !result.isError) await update($, boxed, () => true)
+    if (e.agentId === undefined && e.actions?.length && result.deny === undefined && !result.isError) {
+      const labels = e.actions.map(a => (a.label ?? a.action ?? '').trim()).filter(Boolean)
+      await update($, boxed, () => true)
+      await update($, boxActions, list => [...list, ...labels])
+    }
     return result
   })
 
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
-      const list = e.reason === 'answer' && !(await read($, boxed)) ? findChoices(e.answer) : []
+      const found = e.reason === 'answer' ? findChoices(e.answer) : []
+      const box = await read($, boxActions)
+      // A box whose buttons have no text we can read may hold anything, so the band yields to it whole.
+      const list = !(await read($, boxed)) ? found : box.length ? found.filter(c => !boxCovers(c, box)) : []
       await update($, boxed, () => false)
+      await update($, boxActions, () => [])
       await update($, choices, () => list)
       await update($, shownFor, () => e.turnId)
       if (log && e.reason === 'answer') void audit($, 'turn', e.turnId, { answer: e.answer, choices: list })

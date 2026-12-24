@@ -136,7 +136,7 @@ It leaves out what it can recognize as not an offer:
 
 Yes, No, Done, Go ahead and It worked appear only when the reply asks one thing.
 
-The buttons clear when you send a prompt, and stay hidden while Claude works. Labels are drawn in Fraktur; the click sends the plain text. In the terminal, press ctrl+x tab to focus the buttons, then Enter. In Desktop, the buttons stay hidden when the app's own next-step box has some.
+The buttons clear when you send a prompt, and stay hidden while Claude works. Labels are drawn in Fraktur; the click sends the plain text. In the terminal, press ctrl+x tab to focus the buttons, then Enter. In Desktop, when the app's own next-step box has buttons, the band shows only the choices the box leaves out, and no Yes, No or Done, which the box already answers.
 
 Install, at the Claude Code prompt:
 
