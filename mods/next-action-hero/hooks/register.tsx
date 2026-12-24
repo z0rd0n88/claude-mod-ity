@@ -403,7 +403,13 @@ async function turnOff($: EngineInterface, why: string): Promise<void> {
   }
 }
 
-const reason = (err: unknown): string => (err instanceof Error ? err.message : String(err)).slice(0, 200)
+const reason = (err: unknown): string => {
+  try {
+    return (err instanceof Error ? err.message : String(err)).slice(0, 200)
+  } catch {
+    return 'an error with no message'
+  }
+}
 
 export const register: Register = (on, options) => {
   const log = options.log === true
@@ -411,7 +417,11 @@ export const register: Register = (on, options) => {
   // Desktop's next-step box (the app's wrap_up tool) draws its own buttons when it has actions; the band yields to it.
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
     const result = await next(e)
-    if (e.agentId === undefined && e.actions?.length && result.deny === undefined && !result.isError) await update($, boxed, () => true)
+    try {
+      if (e.agentId === undefined && e.actions?.length && result.deny === undefined && !result.isError && !(await read($, apiGap))) await update($, boxed, () => true)
+    } catch {
+      // The box's result is Desktop's, so it goes back whatever happened here.
+    }
     return result
   })
 
@@ -437,31 +447,41 @@ export const register: Register = (on, options) => {
   })
 
   on('prompt.submit', async ($, e, next) => {
-    await update($, choices, () => [])
+    try {
+      if (!(await read($, apiGap))) await update($, choices, () => [])
+    } catch {
+      // The person's prompt goes through whatever happened here.
+    }
     return next(e)
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const below = await next(e)
-    const list = await read($, choices)
-    if (!list.length || e.props.hasSurvey || e.props.isWorking) return below
-    const { Box, Button, Text } = ($.ui.resolve(e) ?? {}) as Partial<ReturnType<typeof $.ui.resolve>>
-    if (!Box || !Button || !Text) {
-      void turnOff($, 'the band has no Box, Button or Text to draw with')
+    // Whatever fails here, the other mods' output (below) still draws.
+    try {
+      const list = await read($, choices)
+      if (!list.length || e.props.hasSurvey || e.props.isWorking) return below
+      const { Box, Button, Text } = ($.ui.resolve(e) ?? {}) as Partial<ReturnType<typeof $.ui.resolve>>
+      if (!Box || !Button || !Text) {
+        void turnOff($, 'the band has no Box, Button or Text to draw with')
+        return below
+      }
+      return (
+        <Box flexDirection="column">
+          <Box flexWrap="wrap" gap={1}>
+            {list.map((c, i) => (
+              // Only the label is Fraktur; the click sends the plain choice.
+              <Button key={`choice-${i}`} label={fraktur(c)} onPress={() => void choose($, c, log)} />
+            ))}
+            {/* The terminal draws buttons as [ label ] with no sign they take focus. */}
+            {e.surface === 'terminal' && <Text dimColor>ctrl+x tab to pick</Text>}
+          </Box>
+          {below}
+        </Box>
+      )
+    } catch (err) {
+      void turnOff($, reason(err))
       return below
     }
-    return (
-      <Box flexDirection="column">
-        <Box flexWrap="wrap" gap={1}>
-          {list.map((c, i) => (
-            // Only the label is Fraktur; the click sends the plain choice.
-            <Button key={`choice-${i}`} label={fraktur(c)} onPress={() => void choose($, c, log)} />
-          ))}
-          {/* The terminal draws buttons as [ label ] with no sign they take focus. */}
-          {e.surface === 'terminal' && <Text dimColor>ctrl+x tab to pick</Text>}
-        </Box>
-        {below}
-      </Box>
-    )
   })
 }
