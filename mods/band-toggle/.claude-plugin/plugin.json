@@ -1,0 +1,10 @@
+{
+  "name": "band-toggle",
+  "version": "0.1.0",
+  "description": "A 👀 button in the prompt footer that hides or shows every mod's panel above the prompt.",
+  "author": {
+    "name": "z0rd0n88"
+  },
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}

@@ -26,6 +26,11 @@
       "description": "Buttons above the prompt for the choices Claude's last reply offered: yes/no, A/B/C, list items, Next: lines. A click sends that choice as your prompt."
     },
     {
+      "name": "band-toggle",
+      "source": "./mods/band-toggle",
+      "description": "A 👀 button in the prompt footer that hides or shows every mod's panel above the prompt."
+    },
+    {
       "name": "y2chaos",
       "source": "./themes/y2chaos",
       "description": "A loud Y2K-era Claude Desktop theme: a purple night with scanlines and a cream day, with an X-Files, Lone Star, Doug, Modern Life and file-sharing header."
