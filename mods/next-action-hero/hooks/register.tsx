@@ -18,7 +18,33 @@ const MAX_LINE = 2000
 
 // A yes/no question opens with an offer, or asks how things stand.
 const OFFER = /^(?:(?:should|shall|can|may) (?:i|we)(?! ask)|(?:want|ok|okay) (?:me )?to|(?:do|would) you (?:want|like)|ready (?:for me )?to)\b/i
-const YES_NO = new RegExp(`${OFFER.source}|^(?:have|has|did|does|do|is|are|was|were) (?:you|it|they|the|this|that|these|those|both|all)\\b`, 'i')
+const YES_NO = new RegExp(
+  `${OFFER.source}|^(?:have|has|did|does|do|is|are|was|were) (?:you|it|they|the|this|that|these|those|both|all)\\b|^(?:sounds?|looks?) (?:good|right|ok(?:ay)?|reasonable)\\b|^(?:would|will) (?:that|this|it) (?:work|help|do)\\b`,
+  'i',
+)
+// What may follow an offer without taking its place: "Want me to add tests? Just let me know."
+const FILLER = /^(?:just )?(?:let me know|say the word)[.!]?$|^happy to help[.!]?$/i
+// The condition a stock Claude hangs on an offer it states: "If you'd like, I can…", "…if that's helpful."
+const IF_WANTED = String.raw`(?:you(?:['’]d| would) (?:like|prefer)|you want|you prefer|(?:that|it)(?:['’]s| is| would be| might be| could be) (?:helpful|useful)|(?:that|it)['’]d (?:help|be (?:helpful|useful))|helpful|useful|needed|you think it(?:['’]s| is) worth it)`
+const I_CAN = String.raw`(?:i|we) (?:can|could)(?!['’]t|n['’]t| not)`
+const HAPPY = String.raw`(?:i(?:['’]m| am) (?:also )?)?(?:happy|glad) to`
+// "If you'd like, I can also add tests." "I can update the README too, if that's helpful." "Let me know if you want me to add a migration."
+const OFFER_STATED = [
+  new RegExp(String.raw`^if ${IF_WANTED},?\s+(?:${I_CAN}|${HAPPY})(?:\s+also)?\s+(.+)$`, 'i'),
+  new RegExp(String.raw`^(?:${I_CAN}|${HAPPY})(?:\s+also)?\s+(.+?),?\s+if ${IF_WANTED}$`, 'i'),
+  new RegExp(String.raw`^(?:i can(?!['’]t|n['’]t| not) also|${HAPPY})\s+(.+)$`, 'i'),
+  /^(?:(?:just )?let me know|tell me|just say|say the word) if you(?:['’]d| would)? (?:like|want) me to\s+(.+)$/i,
+]
+// An offer of nothing in particular: "make any other changes", "answer questions", "go into more detail".
+const VAGUE =
+  /\b(?:any|anything|something|else|further|additional|questions?|issues?|more detail)\b|\bmore$|^(?:make|do) (?:changes|adjustments|tweaks)\b|^help(?: (?:out|with (?:that|this|it)))?$|^explain$|^(?:report|say|hear|see|know|announce)\b/i
+// Two things Claude offers to do: "I can either patch the parser or rewrite the lexer."
+const EITHER = new RegExp(String.raw`^(?:if ${IF_WANTED},?\s+)?${I_CAN} either\s+(.+?)(?:,?\s+(?:whichever|depending on (?:what|which)) you prefer)?$`, 'i')
+// A question that asks which of the two: "Which would you prefer?", "Let me know which you'd prefer."
+const WHICH = /^(?:(?:just )?let me know which|which\b|what (?:would|do) you prefer\b|your call\b|thoughts\?$)/i
+// Two actions joined by a bare "or": "add tests or update the docs". Both halves must open with one of these verbs.
+const ACTION =
+  /^(?:add|update|remove|delete|drop|fix|run|write|open|create|refactor|rename|move|keep|revert|merge|push|commit|rebase|squash|test|check|review|document|implement|split|leave|skip|stop|file|start|try|use|switch|change|look|investigate|deploy|build|install|clean|extract|make|rewrite|patch|close|explain|show|generate|migrate|convert|replace|simplify|debug|continue|proceed|wait|hold|go|undo|restore|reset|bump|release|tag|publish|backport|roll|set|walk|put|draft|wire|prepare|scaffold|port|sketch|benchmark|profile)\b/i
 // An "or" that joins no options: "or not?", "one or two tests".
 const PLAIN_OR = /\bwhether or not\b|\bor not(?=\?)|(?<![\w,.])(?:\d|one|two|three|four) or (?:\d|two|three|four|five|so|more)(?= \w)/gi
 // Someone else is talking: "The page says: …", "It reads: …", "The log's last line is: …".
@@ -30,12 +56,15 @@ const LIST_ASK = new RegExp(
   [
     /^which(?: \w+)?\?$/,
     /\bwhich (?:one|option|approach|of (?:these|those|them))\b.*[?:]$/,
-    /\b(?:which|how|who|whose)\b.*\b(?:(?:should|shall) (?:i|we)|(?:would|do) you (?:like|prefer|want|rather))\b.*[?:]$/,
+    /\b(?:which|how|who|whose)\b.*\b(?:(?:should|shall) (?:i|we)|(?:(?:would|do) you|you['’]d) (?:like|prefer|want|rather))\b.*[?:]$/,
+    /\bwhich (?:\w+ )?(?:sounds|seems|works|looks) (?:best|better|good|right)\b.*\?$/,
+    /^(?:just )?let me know (?:which|how you(?:['’]d| would) like to proceed|what you(?:['’]d| would) prefer)\b.*[.!?]$/,
+    /^if you['’]d like,? i can(?: also)?:$/,
     /\bwhat (?:would you (?:like|prefer|rather)|do you (?:want|prefer)|should (?:i|we) (?:do|start|use|fix|tackle|work|pick|build|try))\b.*[?:]$/,
     /^(?:(?:would you like|do you want|want) me to|should i):$/,
     /\breply with (?:the|a) (?:number|letter)\b/,
     /^(?:please )?(?:pick|choose) (?:one|between|from)\b.*:$/,
-    /^(?:(?:there are|here are|you have|i see) )?(?:(?:the|your|two|three|four|\d) )?(?:options?|choices)(?: here| now)?:$/,
+    /^(?:(?:there are|here are|you have|i see) )?(?:(?:the|your|two|three|four|\d|a few|a couple of|some|several) )?(?:options?|choices)(?: here| now)?:$/,
   ].map(r => r.source).join('|'),
   'i',
 )
@@ -183,18 +212,51 @@ function eitherOr(question: string): string[] {
     } else {
       parts = body.split(/\s+or\s+/i)
       const words = parts.map(wordCount)
-      if (parts.length !== 2 || !(words.every(n => n === 1) || (words[0]! > 1 && /^(?:wait|leave|keep|stop|skip|hold|do nothing)\b/i.test(parts[1]!)))) return []
+      const hold = words[0]! > 1 && /^(?:wait|leave|keep|stop|skip|hold|do nothing)\b/i.test(parts[1]!)
+      // Two actions, each more than a verb: "add tests or update the docs", not "delete or archive the records".
+      const acts = words.every(n => n > 1) && parts.every(p => ACTION.test(p))
+      if (parts.length !== 2 || !(words.every(n => n === 1) || hold || acts)) return []
     }
     // A bare number says nothing without the words before the first one: "lines 10, 20 or 30".
     if (parts.some((p, i) => wordCount(p) > 6 || (i > 0 && /^\d/.test(p)))) return []
   }
-  parts = parts.map(p => p.trim().replace(/^(?:would you rather|do you want (?:me )?to|should i|shall i)\s+/i, ''))
+  // "…, or would you prefer to review it first?" The second half keeps only its action.
+  parts = parts.map(p =>
+    p.trim().replace(/^(?:(?:would|do) you (?:rather|prefer|like|want)(?: (?:me )?to)?|you(?:['’]d| would) (?:rather|prefer)(?: to)?|should i|shall i)\s+/i, ''),
+  )
   // Not an option: a part with an unmatched bracket, cut from "(Yes, or Not now)"; a part that is its own question ("is a restart
   // enough"). A first part may open "Do" or "Have" as an order: "Do signup next".
   const open = (p: string): boolean => (p.match(/\(/g)?.length ?? 0) !== (p.match(/\)/g)?.length ?? 0)
   const asks = (p: string, i: number): boolean =>
     /^(?:is|are|was|were|does|did|can|could|will|would|should|shall|has|any|how|what|why|when|where|which|who|i|e\.g)\b/i.test(p) || (i > 0 && /^(?:do|have)\b/i.test(p))
   if (parts.some((p, i) => !p || open(p) || asks(p, i))) return []
+  return parts.map(p => p[0]!.toUpperCase() + p.slice(1))
+}
+
+/** A closing statement that offers one thing -> Go ahead, or [] when it offers nothing in particular. */
+function statedOffer(sentence: string): string[] {
+  if (/[?:]$/.test(sentence)) return []
+  const s = sentence.replace(/[.!]+$/, '').trim()
+  for (const [i, r] of OFFER_STATED.entries()) {
+    const act = r.exec(s)?.[1]?.trim().replace(/,?\s+(?:too|as well)$/i, '')
+    if (!act) continue
+    // "I can also see the logs" reports; with no "if you'd like" only an action is an offer.
+    if (i === 2 && !new RegExp(`^${HAPPY}`, 'i').test(s) && (!ACTION.test(act) || /\b(?:but|though|although)\b/i.test(act))) return []
+    return VAGUE.test(act) || /\sor\s/i.test(act) || /^(?:either|not)\b/i.test(act) ? [] : ['Go ahead']
+  }
+  return []
+}
+
+/** "I can either patch the parser or rewrite the lexer." -> [Patch the parser, Rewrite the lexer], or []. */
+function eitherStated(sentence: string): string[] {
+  const body = EITHER.exec(withoutLeadIn(sentence).replace(/[.!]+$/, '').trim())?.[1]
+  if (!body || /[?:;]/.test(body) || /\b(?:whether|if|then|which|before|after|once|unless|because|but|so|since|though|although|while)\b/i.test(body)) return []
+  const parts = body
+    .split(/,\s+or\s/i.test(body) ? /,\s+(?:or\s+)?/i : /,\s+|\s+or\s+/i)
+    .map(p => p.trim().replace(/^(?:(?:i|we) (?:can|could)|just)\s+/i, ''))
+  const asks = /^(?:is|are|was|were|does|did|can|could|will|would|should|has|any|how|what|why|when|where|which|who|i|you)\b/i
+  if (parts.length < 2 || parts.length > 4) return []
+  if (parts.some(p => !p || wordCount(p) > 12 || asks.test(p) || (p.match(/\(/g)?.length ?? 0) !== (p.match(/\)/g)?.length ?? 0))) return []
   return parts.map(p => p[0]!.toUpperCase() + p.slice(1))
 }
 
@@ -218,6 +280,17 @@ function nextReply(step: string): string[] {
   return NEXT_CHECK.test(step) ? ['It worked', 'It didn’t work'] : ['Done']
 }
 
+/** The bold words an item opens with, when they stand apart from the rest: "**Keep the cache**: fastest." -> "Keep the cache". */
+function boldLead(item: string): string | undefined {
+  const [, bold, rest] = /^\*\*([^*]+?)\*\*(.*)$/.exec(item.trim()) ?? []
+  if (!bold) return undefined
+  // "**Option A: Use zod** for the schema" names itself; any other bold words must end where the item pauses.
+  const label = /^(?:option|approach|plan|choice)\s+\w+\s*[:.)–—-]\s*/i
+  if (!label.test(bold) && !/^(?:\s*\([^()]*\))?(?:\s*(?:[:.]|[-–—]\s)|\s+[-–—]\s|\s*$)/.test(rest!)) return undefined
+  const lead = bold.trim().replace(/[:.]$/, '').replace(label, '').trim()
+  return lead && wordCount(lead) <= 8 && !/[?!]$/.test(lead) ? lead : undefined
+}
+
 /** One reply per list item: a short item as it stands, a decision by its #ref or subject, any other by its number. */
 function itemReplies(items: string[], isDecision: boolean, unmask: (s: string) => string): string[] {
   const texts = items.map(plain)
@@ -226,6 +299,9 @@ function itemReplies(items: string[], isDecision: boolean, unmask: (s: string) =
     const ref = refs.filter(r => r === refs[i]).length === 1 ? refs[i] : undefined
     const subject = /^((?:[^\s,()]+\s+){0,7}?[^\s,()]+)\s+(?:needs|is (?:still )?(?:waiting|open|up to)|awaits)\b/i.exec(text)?.[1]
     if (subject || (isDecision && ref)) return `Start with ${ref ?? subject}`
+    // "**Patch the parser** – small, but keeps the quirk": the bold words name the option.
+    const lead = boldLead(items[i]!)
+    if (lead) return lead
     const whole = text.replace(/\.$/, '')
     if (wordCount(whole) <= 6 && !/[?!]$/.test(whole)) return whole
     if (ref) return `Start with ${ref}`
@@ -246,6 +322,7 @@ export function findChoices(answer: string): string[] {
   let list: (typeof lists)[number] | undefined
   let last = ''
   let closing = ''
+  let closingIsNext = false
   let next: string[] | undefined
   // Offers on lines above the closing one. With two open, "Yes" could answer either.
   let offers = 0
@@ -283,6 +360,7 @@ export function findChoices(answer: string): string[] {
     if (!step || step.endsWith('?')) {
       if (closing.endsWith('?') && OFFER.test(withoutLeadIn(sentences(closing).at(-1)!))) offers++
       closing = step ?? line
+      closingIsNext = !!step
     }
     const picks: string[] = []
     const said = sentences(line).flatMap(s => {
@@ -301,12 +379,22 @@ export function findChoices(answer: string): string[] {
   const at = said.findLastIndex(s => s.endsWith('?'))
   const question = said[at] ?? ''
   // An offer may go on about itself: "Should I build it now? It takes ten minutes."
-  const isLast = said.slice(at + 1).every(s => OFFER.test(withoutLeadIn(question)) && /^(?:it|that|this|these|they)\b/i.test(s))
+  const isLast = said.slice(at + 1).every(s => FILLER.test(s) || (OFFER.test(withoutLeadIn(question)) && /^(?:it|that|this|these|they)\b/i.test(s)))
   const either = isLast ? eitherOr(question) : []
   const yesNo = either.length || !isLast ? [] : said.map(withoutLeadIn).filter(q => q.endsWith('?') && YES_NO.test(q))
   const isYesNo = !offers && yesNo.length === 1 && !/\sor\s/i.test(yesNo[0]!.replace(PLAIN_OR, ''))
   if (yesNo.length) bare.push(isYesNo ? ['Yes', 'No'] : [])
   if (next?.length) bare.push(next)
+  // An offer stated, not asked. "Let me know." after it changes nothing.
+  let end = said.length
+  while (end > 1 && FILLER.test(said[end - 1]!)) end--
+  const lastSaid = withoutLeadIn(said[end - 1] ?? '')
+  // "I can either A or B", alone or under "Which would you prefer?".
+  const twoWays = closingIsNext ? [] : eitherStated(WHICH.test(lastSaid) && end > 1 ? said[end - 2]! : lastSaid)
+  if (at < 0 && !offers && !closingIsNext && !twoWays.length) {
+    const stated = statedOffer(lastSaid)
+    if (stated.length) bare.push(stated)
+  }
 
   for (const l of lists) {
     const intro = sentences(l.intro).at(-1) ?? ''
@@ -316,7 +404,7 @@ export function findChoices(answer: string): string[] {
     if (!SPEAKER.test(l.intro) && ((isAsked && l.items.length > 1) || isOpen)) named[l.at] = itemReplies(l.items, isOpen, unmask)
   }
 
-  named.push(either)
+  named.push(either, twoWays)
 
   const out: string[] = []
   for (const set of named) {

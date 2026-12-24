@@ -118,7 +118,9 @@ It works in the terminal and in the Claude Desktop Code tab. It reads the reply 
 | A closing either/or: "Should I merge it now or wait for review?" | Merge it now, Wait for review |
 | A closing "Should I use Redis, Postgres or SQLite?" | Use Redis, Postgres, SQLite |
 | A pick: "Pick one: merge, rebase or squash." | merge, rebase, squash |
-| A list under "Which one?", "How should I proceed?", "Options:", "Still open:" or "Reply with the number", or above "Which one would you like?" | One per item; a long item becomes "Start with #12" or "Option 2: Rewrite the lexer…" |
+| A closing offer of two things: "I can either patch the parser or rewrite the lexer." | Patch the parser, Rewrite the lexer |
+| A closing offer stated, not asked: "If you'd like, I can also add tests.", "Let me know if you want me to add a migration." | Go ahead |
+| A list under "Which one?", "How should I proceed?", "Options:", "Still open:" or "Reply with the number", or above "Which one would you like?" | One per item; an item that opens with bold words ("**Patch the parser** – small change") is named by them, and a long one becomes "Start with #12" or "Option 2: Rewrite the lexer…" |
 | Quoted replies: Say "push" and I'll push. Reply "keep" or "drop". | push; keep, drop |
 | Next: a step Claude offers to do ("I'll…") | Go ahead |
 | Next: a check ("check", "confirm", "try", "tell me if") | It worked, It didn't work |
@@ -131,6 +133,7 @@ It leaves out what it can recognize as not an offer:
 - Code blocks, inline code, block quotes, tables, headings, and what follows "The page says:".
 - A whole reply that holds raw HTML, or a code block with no clear end.
 - A question Claude goes on to answer, and an "A or B" question that does not split into two clear replies.
+- An offer of nothing in particular: "Let me know if you'd like any other changes", "if you have any questions".
 - A Next: step that needs your own words ("paste the output", "give me the key") or that you should not take yet ("wait for CI", "don't merge").
 - A whole set of options when one of them starts like a command (`/`, `!`, `@`, `&`), is over 160 characters, or does not fit in the 8 buttons.
 
