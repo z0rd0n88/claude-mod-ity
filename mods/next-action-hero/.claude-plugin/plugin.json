@@ -1,18 +1,67 @@
 {
   "name": "next-action-hero",
-  "version": "0.1.4",
-  "description": "Buttons above the prompt for the choices Claude's last reply offered: yes/no, A/B/C, list items, Next: lines. A click sends that choice as your prompt.",
+  "version": "0.2.3",
+  "description": "Buttons above the prompt for the choices Claude's last reply offered: yes/no, A/B/C, list items, Next: lines. When a reply offers none, a marked step the turn left open in the repo. A click sends that choice as your prompt.",
   "author": {
     "name": "z0rd0n88"
   },
   "license": "MIT",
   "types": "./types/index.d.ts",
   "userConfig": {
+    "surfaces": {
+      "type": "string",
+      "title": "Where to show the buttons",
+      "description": "everywhere: every app that draws the band. terminal: only the terminal. desktop: only Claude Desktop.",
+      "options": [
+        "everywhere",
+        "terminal",
+        "desktop"
+      ],
+      "default": "everywhere"
+    },
+    "maxButtons": {
+      "type": "number",
+      "title": "Most buttons at once",
+      "description": "From 2 to 8. A set of options that would go past it is left out whole, never cut short.",
+      "min": 2,
+      "max": 8,
+      "default": 8
+    },
+    "besideDesktopBox": {
+      "type": "string",
+      "title": "Beside Desktop's next-step box",
+      "description": "fill: when the app's own next-step box has buttons, show only the choices the box lacks. hide: no buttons beside the box. show: draw them all anyway.",
+      "options": [
+        "fill",
+        "hide",
+        "show"
+      ],
+      "default": "fill"
+    },
+    "repoSteps": {
+      "type": "boolean",
+      "title": "Suggest steps from the repo",
+      "description": "When a reply offers no choices, show a step the turn left open: Fix the failing tests, Commit these changes, or Open a pull request. Runs git, and gh after a push.",
+      "default": true
+    },
     "log": {
       "type": "boolean",
       "title": "Log answers and clicks",
       "description": "Write every answer, in full, and every button click to logs/next-action-hero in the Claude config folder. Nothing deletes the files.",
       "default": false
+    },
+    "suggest": {
+      "type": "boolean",
+      "title": "Suggest a next step when Claude offers none",
+      "description": "When a reply gives no choices, waits on nothing and the repo has no step to offer, Haiku reads that reply's text, including anything Claude quoted in it such as command output or file contents (but not the tool results themselves), and suggests up to three next prompts, marked ✦. Each call uses your own Claude usage.",
+      "default": false
+    },
+    "suggestLimit": {
+      "type": "number",
+      "title": "Suggestions per session",
+      "description": "The most Haiku calls one session makes for suggestions. 0 means none.",
+      "min": 0,
+      "default": 20
     }
   }
 }

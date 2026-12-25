@@ -114,7 +114,7 @@ The command is queued like a typed one, so a click mid-turn compacts when the tu
 
 Claude's replies often end in a choice: "Should I push it?", "Merge now, or wait for review?", "Which one: A, B or C?". next-action-hero reads the reply and puts those choices above the prompt as buttons. A click sends that text as your prompt; the transcript marks it as sent by the plugin, and `@file` mentions in it are not expanded.
 
-It works in the terminal and in the Claude Desktop Code tab. It reads the reply with plain pattern matching: no model call, no network, no cost. English only.
+It works in the terminal and in the Claude Desktop Code tab. It reads the reply with plain pattern matching: no model call, no network, no cost. English only. An optional setting, off by default, has Haiku suggest a next step when a reply offers no choice (see [Suggestions](#suggestions)).
 
 | The answer has | Buttons |
 |---|---|
@@ -122,7 +122,9 @@ It works in the terminal and in the Claude Desktop Code tab. It reads the reply 
 | A closing either/or: "Should I merge it now or wait for review?" | Merge it now, Wait for review |
 | A closing "Should I use Redis, Postgres or SQLite?" | Use Redis, Postgres, SQLite |
 | A pick: "Pick one: merge, rebase or squash." | merge, rebase, squash |
-| A list under "Which one?", "How should I proceed?", "Options:", "Still open:" or "Reply with the number", or above "Which one would you like?" | One per item; a long item becomes "Start with #12" or "Option 2: Rewrite the lexer…" |
+| A closing offer of two things: "I can either patch the parser or rewrite the lexer." | Patch the parser, Rewrite the lexer |
+| A closing offer stated, not asked: "If you'd like, I can also add tests.", "Let me know if you want me to add a migration." | Go ahead |
+| A list under "Which one?", "How should I proceed?", "Options:", "Still open:" or "Reply with the number", or above "Which one would you like?" | One per item; an item that opens with bold words ("**Patch the parser** – small change") is named by them, and a long one becomes "Start with #12" or "Option 2: Rewrite the lexer…" |
 | Quoted replies: Say "push" and I'll push. Reply "keep" or "drop". | push; keep, drop |
 | Next: a step Claude offers to do ("I'll…") | Go ahead |
 | Next: a check ("check", "confirm", "try", "tell me if") | It worked, It didn't work |
@@ -135,28 +137,101 @@ It leaves out what it can recognize as not an offer:
 - Code blocks, inline code, block quotes, tables, headings, and what follows "The page says:".
 - A whole reply that holds raw HTML, or a code block with no clear end.
 - A question Claude goes on to answer, and an "A or B" question that does not split into two clear replies.
+- The half of an "or" question that you would do yourself: "Should I keep going, or would you like to take it from here?" gives only Keep going.
+- In "I can either A or B", Claude's comment after a dash or in brackets, and a half that is not an action ("or not", "or Postgres for this").
+- An offer of nothing in particular: "Let me know if you'd like any other changes", "if you have any questions".
 - A Next: step that needs your own words ("paste the output", "give me the key") or that you should not take yet ("wait for CI", "don't merge").
-- A whole set of options when one of them starts like a command (`/`, `!`, `@`, `&`), is over 160 characters, or does not fit in the 8 buttons.
+- A whole set of options when one of them starts like a command (`/`, `!`, `@`, `&`), is over 160 characters, or does not fit in the 8 buttons (fewer if you set **Most buttons at once**).
 
 Yes, No, Done, Go ahead and It worked appear only when the reply asks one thing.
 
-The buttons clear when you send a prompt, and stay hidden while Claude works. A button's label is the exact text its click sends. In the terminal, press ctrl+x tab to focus the buttons, then Enter. In Desktop, the buttons stay hidden when the app's own next-step box has some.
+The buttons clear when you send a prompt, and stay hidden while Claude works. A button's label is the exact text its click sends. In the terminal, press ctrl+x tab to focus the buttons, then Enter. In Desktop, when the app's own next-step box has buttons, the band shows only the choices the box leaves out, and no Yes, No, Done or other reply that names no choice, which the box already answers. A box whose buttons have no text the mod can read hides the band whole. **Beside Desktop's next-step box** in Settings below changes this.
 
-Install, at the Claude Code prompt:
+While a button has the focus in the terminal, a dim line under the buttons says why it is there: the kind of choice it came from and the sentence of Claude's reply it was read from, for example `from a yes/no question: "Should I push it?"`, or `from an either/or offer Claude made: "I can either patch the parser or rewrite the lexer."`. Desktop does not show this line yet.
+
+### Repo steps
+
+When a reply offers no choices and does not end on a question, the band can still show one or two steps the turn left open, read from what the turn did and from the repo. No model call:
+
+| The turn | Button |
+|---|---|
+| Ran a test command (`npm test`, `pytest`, `go test`, `cargo test`, `claude plugin test` and the like) whose last run failed | Fix the failing tests |
+| Edited files with Edit or Write that `git status` still shows as changed | Commit these changes |
+| Pushed a branch other than the default one, and `gh pr view` finds no pull request for it | Open a pull request |
+
+Repo steps are the mod's own, not Claude's, so they are drawn with a leading `⎇ ` and a dim "from the repo"; a click sends the step without the mark. In the terminal, the why line for a focused step names the repo, not a sentence of Claude's: `from a step the repo left open: files this turn edited are not committed`. Failing tests come alone. The steps never replace choices Claude offered, and never show while Claude waits on your words: a closing question, a Next: step like "paste the output", "let me know which…" in the closing line, or a set of options that could not be drawn (one too long or starting like a command, or past **Most buttons at once**). They follow the same settings as Claude's buttons: **Where to show the buttons**, **Most buttons at once**, and **Beside Desktop's next-step box**: with fill or hide, no steps beside the box, even when the box covers every choice Claude offered, since the box is where Claude put what comes next; with show, the steps show beside it. A subagent's edits count, but not the tests it ran or what it pushed. The checks run after the turn ends and hold nothing up; if you send a prompt first, the steps are dropped. A test run counts as failed only when its command exits non-zero. A run piped into another command (`npm test | tail`, without `pipefail`) has no outcome of its own: it keeps an earlier failure, and otherwise rules out Commit. An edit that failed or was refused does not count. git runs only in the repo of the session's own folder, so a file edited in another repo is not checked; `git status` runs with no optional locks and with `core.fsmonitor` off. Files changed by a shell command are not seen.
+
+The push check runs `gh`, which asks GitHub over the network; without `gh` it shows nothing. To turn repo steps off, run `/plugin configure next-action-hero@claude-mod-ity` and turn off **Suggest steps from the repo**.
+
+### Installing
+
+At the Claude Code prompt:
 
 ```
 /plugin install next-action-hero --marketplace z0rd0n88/claude-mod-ity
 ```
 
-Then start a new session. Seen working live on Claude Code 2.1.355 in the terminal and 2.1.332 in Desktop. Mods use an early-access plugin API that can change between releases.
+The `--marketplace` flag adds this repo as a marketplace the first time. Then start a new session: the buttons appear the next time a reply of Claude's offers a choice, or, after a reply that offers none, when the turn left a step open in the repo (see [Repo steps](#repo-steps)). Otherwise nothing shows, unless you turn on [Suggestions](#suggestions).
 
-To update: `claude plugin marketplace update claude-mod-ity`, then `claude plugin update next-action-hero@claude-mod-ity`, then restart your sessions.
+### Using it
 
-To load it from a clone, set this in the `env` block of `~/.claude/settings.json`:
+- **Terminal:** the buttons sit in a row above the prompt, with a dim `ctrl+x tab to pick` after them. Press ctrl+x then tab to focus the buttons, then Enter to send the focused one. In fullscreen mode you can also click a button. While one has the focus, a dim line under the row says why it is there.
+- **Claude Desktop, Code tab:** click a button. When the app's own next-step box offers buttons for that reply, the band shows only the choices the box leaves out, so you don't get the same button twice. **Beside Desktop's next-step box** in [Settings](#settings) can hide the band there instead, or show everything.
+
+Button labels are plain text. A step from the repo starts with `⎇ ` and a suggestion from Haiku with `✦ `; the click sends the text without that mark. A click sends the text at once as your prompt, with no step where you can edit it first, so read the button before you click it.
+
+### Turning it off
+
+- For good, or until you turn it back on: `claude plugin disable next-action-hero@claude-mod-ity` in a shell, then start a new session. `claude plugin enable next-action-hero@claude-mod-ity` brings it back.
+- To remove it: `claude plugin uninstall next-action-hero@claude-mod-ity`.
+- To hide it for a moment: the [band-toggle](#band-toggle) mod's `👀` button hides every mod's band above the prompt, this one included, until you click it again.
+- If you loaded it from a clone, take its folder out of `CLAUDE_CODE_PLUGIN_DIRS` (below) and start a new session.
+
+### Updating
+
+`claude plugin marketplace update claude-mod-ity`, then `claude plugin update next-action-hero@claude-mod-ity`, then restart your sessions.
+
+To load it from a clone instead, set this in the `env` block of `~/.claude/settings.json`:
 
 ```json
 "CLAUDE_CODE_PLUGIN_DIRS": "/path/to/claude-mod-ity/mods/next-action-hero"
 ```
+
+### Suggestions
+
+Off by default. Run `/plugin configure next-action-hero@claude-mod-ity` and turn on **Suggest a next step when Claude offers none**. Then, when a reply offers no choice the mod can read, does not wait on your words, and the repo has no step to offer (see [Repo steps](#repo-steps)), Haiku reads that reply and suggests up to three prompts to send next, such as "Run the tests". They arrive a second or two after the reply, each drawn with a leading `✦ ` and a dim "suggested by Haiku"; a click sends the prompt without the mark, at once, like any other button, so **read a suggested button before you click it**. In the terminal, the why line for a focused suggestion reads `a suggestion from Haiku: it read the end of Claude's reply, which offered no choice`.
+
+- Haiku sees only the text of Claude's last reply (its newest 8,000 characters). That includes anything Claude quoted in it, such as command output, file contents or a diff, but not the tool results themselves.
+- No call is made when Claude offered choices, when the reply waits on your words (the same cases that hold back repo steps: a closing question, a Next: step like "paste the output", "let me know which…", or a set of options that could not be drawn), when the repo has a step to offer, beside Desktop's next-step box (with fill or hide; with show, the call is made), or for a subagent's reply.
+- Each call uses your own Claude usage. **Suggestions per session** caps the calls; the default is 20, and 0 turns them off. A turn whose repo steps or own choices fill the band spends nothing. The count lives in the session's memory, so it starts again when Claude Code restarts.
+- Suggestions follow **Where to show the buttons** and **Most buttons at once**, which can cut the three to two.
+- A suggestion that would start like a command or a path (`/`, `!`, `@`, `&`, `# `, `.`, `~`) or runs over 160 characters is dropped, and so is Haiku's chatter ("Here are three prompts:"). So is any suggestion with a link, shell syntax (`|`, `;`, `&&`, `$(`, a backtick, `<`, `>`), or a step that is hard to undo or touches a secret (force push, `rm`, `reset --hard`, delete, drop, deploy, publish, `curl`, `sudo`, a key, token or password). If you send a prompt or a newer turn ends before Haiku answers, its suggestions are dropped too.
+
+### Settings
+
+Run `/plugin configure next-action-hero@claude-mod-ity`. Each setting starts at the mod's usual behaviour, so you only change what bothers you:
+
+| Setting | Default | Choices |
+|---|---|---|
+| **Where to show the buttons** | everywhere | everywhere, terminal, desktop |
+| **Most buttons at once** | 8 | 2 to 8. A set of options that would go past it is left out whole, never cut short. |
+| **Beside Desktop's next-step box** | fill | fill: show only the choices the box lacks. hide: no buttons beside the box. show: every choice, the box's too. **Most buttons at once** counts the choices before the box's come out. |
+| **Suggest steps from the repo** | on | on, off; see Repo steps above |
+| **Suggest a next step when Claude offers none** | off | on, off; see Suggestions above |
+| **Suggestions per session** | 20 | 0 or more; 0 makes no Haiku call |
+| **Log answers and clicks** | off | see Log below |
+
+If a change does not show at once, start a new session.
+
+### Claude Code versions
+
+| Where | Claude Code | How it was checked |
+|---|---|---|
+| Terminal | 2.1.355 | Used live |
+| Claude Desktop, Code tab | 2.1.332 | Used live |
+| Automated tests | The latest release on npm at the time of each CI run | `scripts/check.sh` in [CI](.github/workflows/check.yml); the run does not record the version number |
+
+Other versions have not been tried. Mods use an early-access plugin API that can change between Claude Code releases. The mod checks two things: that a finished reply has its text, and that the band has the parts it draws buttons with. If either is missing, or the mod's own code fails while it reads a reply, notes a tool call or Desktop's next-step box, clears the band for a prompt, follows the focus, draws the band or sends a click, the mod draws no buttons for the rest of that session and adds one line to the transcript that starts `next-action-hero: off for this session` and says why. From then on it runs no git, gh or Haiku call and records nothing more for the session. Your prompts, tool calls, Desktop's next-step box and other mods' output still go through. A git, gh or Haiku call that throws, or a Haiku call that gets no answer, is not taken for such a change: it leaves its own line (`repo steps not read`, `suggestion failed`, `no suggestion`) and the mod stays on. Other changes are not caught: the buttons may stop showing, or show where they shouldn't, with no line. A new session turns the mod back on. Updating the mod is the first thing to try (see [Updating](#updating)); if the line comes back on the latest version, an [issue](https://github.com/z0rd0n88/claude-mod-ity/issues) with that line helps.
 
 ### Log
 
@@ -165,7 +240,11 @@ Off by default. To check later whether the buttons fit, run `/plugin configure n
 ```
 ~/.claude/logs/next-action-hero/<UTC day>/<HHMMSS.mmm>-<turn id>-turn.json
 ~/.claude/logs/next-action-hero/<UTC day>/<HHMMSS.mmm>-<turn id>-click.json
+~/.claude/logs/next-action-hero/<UTC day>/<HHMMSS.mmm>-<turn id>-steps.json
+~/.claude/logs/next-action-hero/<UTC day>/<HHMMSS.mmm>-<turn id>-suggest.json
 ```
+
+A `steps` file names the repo steps shown for that turn, and a `suggest` file Haiku's suggestions shown for it. A click file names where its button came from: `"source"` is `claude`, `repo` or `haiku`.
 
 A `turn` file holds the **whole answer**, so it can contain anything a session showed. The mod sends the files nowhere, and nothing deletes them; if you sync or commit that folder, ignore `logs/`. `$CLAUDE_CONFIG_DIR` replaces `~/.claude` when it is set. To read a day:
 
