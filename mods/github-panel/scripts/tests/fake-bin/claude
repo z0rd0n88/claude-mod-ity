@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Stand-in for `claude` in tests/run.sh: records where it ran, its argv and environment, then idles like a session would.
+# FAKE_FAIL=1 makes it print an error and exit 1 after two seconds, like a claude that is not signed in.
+{ pwd; printf '%s\n' "$#" "$@"; echo "PLANT=${SECRET_PLANT-unset} GH=${GH_TOKEN-unset}"; echo "FLAGS=${CLAUDE_FLAGS-unset}"
+  env | grep '^CLAUDE' | grep -vc '^CLAUDE_FLAGS=' ; } > "$FAKE_OUT"
+if [ -n "${FAKE_FAIL-}" ]; then echo "Error: not logged in"; sleep 2; exit 1; fi
+sleep "${FAKE_SLEEP:-20}"
