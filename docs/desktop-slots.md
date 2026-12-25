@@ -9,7 +9,7 @@ Verified by hand on Claude Code 2.1.309 to 2.1.317, Claude Desktop on Windows wi
 | `AbovePrompt` (band above the prompt) | yes | `Button` | The hook must `const below = await next(e)` and render `{below}`, or every other mod's band disappears. |
 | `AbovePromptList` (the stack of `AbovePrompt` rows) | yes | – | `next({ ...e, props: { ...e.props, rows: [] } })` hides every mod's row (by hand, 2026-12-24, with `band-toggle`). Needs 2.1.323 or later. |
 | `PromptHint` | no | – | Validates and tests, never drawn. |
-| `Pane` (`$.ui.open`) | yes, right-hand panel | `Button`, `Link` | `$.ui.panes()` lists open panes; toggle with `$.ui.close`. |
+| `Pane` (`$.ui.open`) | yes, right-hand panel | `Button`, `Link` | `$.ui.panes()` lists open panes; toggle with `$.ui.close`. `Text` rows draw, `Select` and `Input` do not (by hand, 2026-12-24, `github-panel` 0.2.0: its rows and buttons showed, its dropdowns and search box did not). `Markdown` there is unchecked. For a richer UI, put a `Link` to an artifact in the pane. |
 | `$.ui.status(text)` | yes, footer beside the model name | no | Display only. The text persists across reloads until `$.ui.status(undefined)`. |
 | Left sidebar | no slot | – | Nothing can be placed below Customize. |
 
