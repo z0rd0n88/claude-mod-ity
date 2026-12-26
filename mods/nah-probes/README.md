@@ -28,7 +28,7 @@ Type `/nah-probes log`.
 
 1. Type exactly `nah-probe-rewrite` and send it.
 2. Claude should receive `nah-probe-rewrite was rewritten by nah-probes (origin: {...})`. Ask Claude to repeat back the exact prompt it received if it's unclear.
-3. With next-action-hero loaded too, get a button whose text is `nah-probe-rewrite` (for example, ask Claude to end its reply with `Next: nah-probe-rewrite`) and click it. Compare the origin with the typed one.
+3. With next-action-hero loaded too, get a button whose text is `nah-probe-rewrite` (for example, ask Claude to end its reply with `Pick one: nah-probe-rewrite, alpha or beta.`; a `Next:` line gives a Done button instead) and click it. Compare the origin with the typed one.
 
 - The text came through rewritten: a `prompt.submit` hook can change the prompt on this surface.
 - The two origins differ (for example `"kind":"composer"` against `"kind":"plugin"`): typed and clicked prompts can be told apart. If they are the same, they can't.
@@ -65,3 +65,5 @@ Every run of `/nah-probes` logs its event this way, so the other checks show the
 ## Remove it
 
 Take the entry out of `CLAUDE_CODE_PLUGIN_DIRS` and start a new session. Its store keys (`plain`, `repo:…`, `long-value`, `count`) live only in this mod's own store.
+
+The first time a session loads a mod from a clone, Claude Code may write a `tsconfig.json` into its folder, and `/doctor` can flag it until you restart. That's expected; delete the file or ignore it.
