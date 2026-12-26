@@ -14,7 +14,7 @@ A `👀` button in the footer, and `/band-toggle`, hide every mod panel above th
 
 ## Driving it with mod-session.sh
 
-Preconditions: `VERIFY_FULLSCREEN=1 $H launch mods/band-toggle <a mod that draws above the prompt>`. A new session writes `tsconfig.json` into each mod folder on first launch; if `doctor` says a mod changed, `stop` and launch again.
+Preconditions: `VERIFY_FULLSCREEN=1 $H launch mods/band-toggle <a mod that draws above the prompt>`.
 
 - **Hide.** `$H wait` for the other mod's row, `$H capture before`, `$H click '👀'`, `$H capture hidden`. The row is gone.
 - **Show.** `$H ask '/band-toggle'`, then `$H capture shown`. The row is back.
