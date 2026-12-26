@@ -33,6 +33,8 @@ declare module 'claude-code' {
       suggestCalls: number
       // Why the mod is off for this session, or '' while it works.
       apiGap: string
+      // The digits a numbered list of the last reply leaves open.
+      keyBlocked: readonly number[]
     }
   }
 

@@ -24,6 +24,8 @@ const work = atom({ plugin: 'next-action-hero', key: 'work' } as const, IDLE)
 const suggestCalls = atom({ plugin: 'next-action-hero', key: 'suggestCalls' } as const, 0)
 // Why the mod is off for this session, or '' while it works. See turnOff.
 const apiGap = atom({ plugin: 'next-action-hero', key: 'apiGap' } as const, '')
+// The digits a numbered list in the last reply leaves open: typed alone, "2" may mean Claude's item 2, not button 2.
+const keyBlocked = atom({ plugin: 'next-action-hero', key: 'keyBlocked' } as const, [] as readonly number[])
 
 const MAX = 8
 // A button shows its whole text, the exact prompt a click sends; a longer choice is never drawn.
@@ -338,7 +340,7 @@ function itemReplies(items: string[], isDecision: boolean, unmask: (s: string) =
 }
 
 /** A set of choices one rule found, each with the sentence it came from. */
-type Found = { rule: Rule; ask?: string; choices: { text: string; source: string }[] }
+type Found = { rule: Rule; ask?: string; choices: { text: string; source: string; n?: number }[] }
 
 const found = (rule: Rule, source: string, texts: readonly string[]): Found => ({ rule, choices: texts.map(text => ({ text, source })) })
 
@@ -363,6 +365,15 @@ export function waitsOnYou(answer: string, max: number = MAX): boolean {
 
 /** The buttons an answer offers, and whether it waits on the reader's own words even when it offers none. */
 export function readAnswer(answer: string, max: number = MAX): { choices: Choice[]; waits: boolean } {
+  const { choices, waits } = readReply(answer, max)
+  return { choices, waits }
+}
+
+/**
+ * readAnswer, with the number each choice had in a numbered list of the reply (undefined for any other choice), so a typed digit
+ * can tell button 2 from Claude's item 2.
+ */
+function readReply(answer: string, max: number): { choices: Choice[]; waits: boolean; numbers: (number | undefined)[] } {
   const code: string[] = []
   const unmask = (s: string): string => s.replace(/[\ue000-\uf8ff]/g, c => code[c.charCodeAt(0) - 0xe000] ?? '')
   // In a shown sentence inline code keeps its backticks, as the answer drew it.
@@ -374,7 +385,7 @@ export function readAnswer(answer: string, max: number = MAX): { choices: Choice
   // Sets of choices that say what they are, and replies that do not (Yes, Done).
   const named: Found[] = []
   const bare: Found[] = []
-  const lists: { indent: number; intro: string; items: string[]; at: number; after?: string }[] = []
+  const lists: { indent: number; intro: string; items: string[]; numbers: (number | undefined)[]; at: number; after?: string }[] = []
   let list: (typeof lists)[number] | undefined
   let last = ''
   let closing = ''
@@ -397,9 +408,13 @@ export function readAnswer(answer: string, max: number = MAX): { choices: Choice
     }
     const item = LIST_ITEM.exec(raw)
     if (item) {
-      if (!list) lists.push((list = { indent: item[1]!.length, intro: last, items: [], at: named.push(found('list', '', [])) - 1 }))
+      if (!list) lists.push((list = { indent: item[1]!.length, intro: last, items: [], numbers: [], at: named.push(found('list', '', [])) - 1 }))
       // A deeper item is a note on the option above it.
-      if (item[1]!.length <= list.indent + 1) list.items.push(item[2]!)
+      if (item[1]!.length <= list.indent + 1) {
+        list.items.push(item[2]!)
+        const n = /^\s*(\d+)[.)]/.exec(raw)?.[1]
+        list.numbers.push(n === undefined ? undefined : Number(n))
+      }
       blank = false
       return
     }
@@ -483,7 +498,7 @@ export function readAnswer(answer: string, max: number = MAX): { choices: Choice
     const isOpen = !isAsked && !isYesNo && LIST_OPEN.test(intro)
     if (!SPEAKER.test(l.intro) && ((isAsked && l.items.length > 1) || isOpen)) {
       const texts = itemReplies(l.items, isOpen, unmask)
-      named[l.at] = { rule: 'list', ask: isAskedAbove || isOpen ? intro : after, choices: texts.map((text, i) => ({ text, source: plain(l.items[i]!) })) }
+      named[l.at] = { rule: 'list', ask: isAskedAbove || isOpen ? intro : after, choices: texts.map((text, i) => ({ text, source: plain(l.items[i]!), n: l.numbers[i] })) }
     }
   }
 
@@ -491,6 +506,7 @@ export function readAnswer(answer: string, max: number = MAX): { choices: Choice
 
   const why = (set: Found, source: string): Why => ({ rule: set.rule, source: shown(source), ...(set.ask && { ask: shown(set.ask) }) })
   const out: Choice[] = []
+  const numbers: (number | undefined)[] = []
   // A set that would make a button but does not fit: a bare Yes or Done would stand in for it.
   let dropped = false
   // A set that cannot be buttons still asks the reader to choose.
@@ -508,8 +524,10 @@ export function readAnswer(answer: string, max: number = MAX): { choices: Choice
       if (texts.length) skipped = true
       continue
     }
-    if (out.length + fresh.length <= max) out.push(...fresh.map(c => ({ text: c.text, ...why(set, c.source) })))
-    else dropped = true
+    if (out.length + fresh.length <= max) {
+      out.push(...fresh.map(c => ({ text: c.text, ...why(set, c.source) })))
+      numbers.push(...fresh.map(c => c.n))
+    } else dropped = true
   }
   // The closing line is where the answer ends, unless a Next: step that asks nothing comes after it.
   const closesHere = !closingIsNext || closing === lastStep
@@ -522,8 +540,8 @@ export function readAnswer(answer: string, max: number = MAX): { choices: Choice
     skipped ||
     bare.filter(b => b.choices.length).length > 1
   // "Yes" and "Done" do not say what they answer, so they appear only when the answer asks one thing.
-  if (out.length || bare.length !== 1 || dropped || bare[0]!.choices.length > max) return { choices: out, waits: waits || bare.some(b => b.choices.length > max) }
-  return { choices: bare[0]!.choices.map(c => ({ text: c.text, ...why(bare[0]!, c.source) })), waits }
+  if (out.length || bare.length !== 1 || dropped || bare[0]!.choices.length > max) return { choices: out, waits: waits || bare.some(b => b.choices.length > max), numbers }
+  return { choices: bare[0]!.choices.map(c => ({ text: c.text, ...why(bare[0]!, c.source) })), waits, numbers: bare[0]!.choices.map(() => undefined) }
 }
 
 // Replies that name no choice. Beside the box they answer the same ask with less, so they never show there.
@@ -813,6 +831,53 @@ async function suggest($: EngineInterface, turnId: string, answer: string, limit
   }
 }
 
+const same = (a: Choices, b: Choices): boolean => a.length === b.length && a.every((t, i) => t === b[i])
+
+/**
+ * The digits 1-9 a typed number must not stand for: one a numbered list item of the reply has, unless that item is the button
+ * with the same number. `numbers` holds, for each button shown, the number it had in a numbered list of the reply. Every
+ * numbered line counts, in code blocks and quotes too, and a list that became buttons counts once.
+ */
+export function blockedDigits(answer: string, numbers: readonly (number | undefined)[]): number[] {
+  const seen = new Map<number, number>()
+  for (const line of answer.replace(/\r\n?/g, '\n').split('\n')) {
+    const m = /^[\s>]*(?:\*\*|__)?(?:\((\d+)\)|(\d+)[.)])(?:\*\*|__)?\s/.exec(line)
+    const n = m ? Number(m[1] ?? m[2]) : 0
+    if (n >= 1 && n <= 9) seen.set(n, (seen.get(n) ?? 0) + 1)
+  }
+  return [...seen].filter(([n, count]) => !(count === 1 && numbers[n - 1] === n)).map(([n]) => n).sort((a, b) => a - b)
+}
+
+/**
+ * The button a typed digit stands for, claimed as a click claims it, or undefined to send what was typed. Only a prompt typed in
+ * the composer, the digit 1-9 alone, in a terminal session whose band is on and shows that many buttons of the current turn, and
+ * no numbered list of the reply that did not become those buttons has an item numbered within them. Logged as a click with key: true.
+ *
+ * prompt.submit carries no surface, and a render hook may not write state, so the band cannot note where it drew. The session's
+ * entrypoint stands in: 'cli' is Claude Code started in a terminal, the one place the labels carry their numbers.
+ */
+async function keyedChoice($: EngineInterface, e: { text: string; origin?: { kind?: string } }, surfaces: Settings['surfaces'], log: boolean): Promise<string | undefined> {
+  const typed = typeof e.text === 'string' ? e.text.trim() : ''
+  if (e.origin?.kind !== 'composer' || !/^[1-9]$/.test(typed) || surfaces === 'desktop') return undefined
+  const n = Number(typed)
+  const list = await read($, choices)
+  // One digit in doubt turns them all off for the turn, as the band then draws no numbers.
+  if (n > list.length || !(await read($, shownFor)) || (await read($, keyBlocked)).some(b => b <= list.length)) return undefined
+  if ((await $.env.get('CLAUDE_CODE_ENTRYPOINT')) !== 'cli') return undefined
+  const turnId = await read($, shownFor)
+  const from = await read($, source)
+  // The same guard as a press: whichever empties the list sends, so a digit and a click never both do.
+  let shown: Choices = []
+  await update($, choices, l => {
+    shown = l
+    return same(l, list) ? [] : l
+  })
+  if (!same(shown, list)) return undefined
+  const text = list[n - 1]!
+  if (log) void audit($, 'click', turnId, { picked: text, choices: shown, source: from, key: true })
+  return text
+}
+
 async function choose($: EngineInterface, text: string, log: boolean): Promise<void> {
   const turnId = await read($, shownFor)
   const from = await read($, source)
@@ -930,9 +995,10 @@ async function showTurn($: EngineInterface, e: { turnId: string; reason: string;
   // hide yields to the box whole, and so does fill when none of the box's buttons has text it can read: such a box may hold anything.
   const yields = isBoxed && (besideDesktopBox === 'hide' || (besideDesktopBox === 'fill' && !box.length))
   // One list for the buttons and their reasons, so maxButtons cuts both alike.
-  const reply = e.reason === 'answer' && !yields ? readAnswer(e.answer, maxButtons) : { choices: [], waits: false }
+  const reply = e.reason === 'answer' && !yields ? readReply(e.answer, maxButtons) : { choices: [], waits: false, numbers: [] }
   // fill takes out what the box's buttons already do. The reasons go with their buttons, so the why line still finds each by its text.
-  const offered = isBoxed && besideDesktopBox === 'fill' ? reply.choices.filter(c => !boxCovers(c.text, box)) : reply.choices
+  const kept = reply.choices.map((c, i) => ({ c, n: reply.numbers[i] })).filter(({ c }) => !(isBoxed && besideDesktopBox === 'fill' && boxCovers(c.text, box)))
+  const offered = kept.map(k => k.c)
   const list = offered.map(c => c.text)
   const done = await read($, work)
   await update($, boxed, () => false)
@@ -941,6 +1007,7 @@ async function showTurn($: EngineInterface, e: { turnId: string; reason: string;
   await update($, focused, () => '')
   await update($, source, () => 'claude')
   await update($, reasons, () => offered)
+  await update($, keyBlocked, () => blockedDigits(typeof e.answer === 'string' ? e.answer : '', kept.map(k => k.n)))
   await update($, choices, () => list)
   await update($, shownFor, () => e.turnId)
   // Beside the box, the log keeps what the reply offered and what the box held too, so a choice fill took out can be checked.
@@ -1017,10 +1084,14 @@ export const register: Register = (on, options) => {
   })
 
   on('prompt.submit', async ($, e, next) => {
+    // In the terminal a digit typed alone sends the button with that number, as if typed. See keyedChoice.
+    let keyed: string | undefined
     // The person's prompt goes through whatever happens here.
     try {
       if (!(await isOff($, said))) {
+        keyed = await keyedChoice($, e as { text: string; origin?: { kind?: string } }, surfaces, log)
         await update($, choices, () => [])
+        await update($, keyBlocked, () => [])
         // A new turn: steps still being read for the last one have nowhere to go.
         await update($, shownFor, () => '')
         await update($, work, () => IDLE)
@@ -1028,7 +1099,7 @@ export const register: Register = (on, options) => {
     } catch (err) {
       await turnOff($, reason(err), said)
     }
-    return next(e)
+    return next(keyed === undefined ? e : { ...e, text: keyed })
   })
 
   // The band's focus ring moving, onto one of these Buttons or anything else in the band. Heard for every plugin's
@@ -1057,19 +1128,22 @@ export const register: Register = (on, options) => {
         return below
       }
       // While the person tabs through the buttons, the terminal says where the focused one came from.
-      const why = e.surface === 'terminal' && e.props.isFocused ? whyFocused(list, await read($, reasons), await read($, focused)) : undefined
+      const isTerminal = e.surface === 'terminal'
+      // Numbers only where a typed digit sends them: a numbered list the buttons did not come from makes "2" Claude's item 2.
+      const isKeyed = isTerminal && !(await read($, keyBlocked)).some(b => b <= list.length)
+      const why = isTerminal && e.props.isFocused ? whyFocused(list, await read($, reasons), await read($, focused)) : undefined
       return (
         <Box flexDirection="column">
           <Box flexWrap="wrap" gap={1}>
             {list.map((c, i) => (
               // The label is the choice as plain text, so it reads in any font and to a screen reader. A step the mod added leads with its
-              // mark; the click sends the choice without it.
-              <Button key={`choice-${i}`} label={`${MARK[from]}${c}`} onPress={() => void choose($, c, log).catch(err => turnOff($, reason(err), said))} />
+              // mark, and in the terminal every label leads with the digit that sends it; the click sends the choice without either.
+              <Button key={`choice-${i}`} label={`${isKeyed ? `${i + 1} ` : ''}${MARK[from]}${c}`} onPress={() => void choose($, c, log).catch(err => turnOff($, reason(err), said))} />
             ))}
             {from === 'repo' && <Text dimColor>from the repo</Text>}
             {from === 'haiku' && <Text dimColor>suggested by Haiku</Text>}
             {/* The terminal draws buttons as [ label ] with no sign they take focus. */}
-            {e.surface === 'terminal' && <Text dimColor>ctrl+x tab to pick</Text>}
+            {isTerminal && <Text dimColor>{isKeyed ? `type ${list.length > 1 ? `1-${list.length}` : '1'} or ctrl+x tab` : 'ctrl+x tab to pick'}</Text>}
           </Box>
           {why !== undefined && (
             <Text dimColor wrap="truncate-end">

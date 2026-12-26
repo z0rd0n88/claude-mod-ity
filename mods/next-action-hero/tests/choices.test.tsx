@@ -954,7 +954,7 @@ describe('the band', () => {
     on('turn.complete', () => ({ text: '' }))
     await $.turn.complete({ answer: 'Should I push it?', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
-    expect(await band.find({ type: 'Text', text: 'ctrl+x tab to pick' })).toBeDefined()
+    expect(await band.find({ type: 'Text', text: 'type 1-2 or ctrl+x tab' })).toBeDefined()
     await band.unmount()
   })
 
@@ -1341,7 +1341,7 @@ describe('Haiku suggestions', () => {
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
     expect(await band.find({ type: 'Button', key: 'choice-0', text: '\u2726 Run the tests' })).toBeDefined()
     expect(await band.find({ type: 'Text', text: 'suggested by Haiku' })).toBeDefined()
-    expect(await band.find({ type: 'Text', text: 'ctrl+x tab to pick' })).toBeDefined()
+    expect(await band.find({ type: 'Text', text: 'type 1 or ctrl+x tab' })).toBeDefined()
     await band.unmount()
   })
 
