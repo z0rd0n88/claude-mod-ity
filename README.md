@@ -145,7 +145,7 @@ It leaves out what it can recognize as not an offer:
 
 Yes, No, Done, Go ahead and It worked appear only when the reply asks one thing.
 
-The buttons clear when you send a prompt, and stay hidden while Claude works. A button's label is the exact text its click sends. In the terminal, press ctrl+x tab to focus the buttons, then Enter. In Desktop, when the app's own next-step box has buttons, the band shows only the choices the box leaves out, and no Yes, No, Done or other reply that names no choice, which the box already answers. A box whose buttons have no text the mod can read hides the band whole. **Beside Desktop's next-step box** in Settings below changes this.
+The buttons clear when you send a prompt, and stay hidden while Claude works. A button's label is the exact text its click sends; in the terminal it leads with the button's number. In the terminal, type that number alone and press Enter, or press ctrl+x tab to focus the buttons, then Enter. In Desktop, when the app's own next-step box has buttons, the band shows only the choices the box leaves out, and no Yes, No, Done or other reply that names no choice, which the box already answers. A box whose buttons have no text the mod can read hides the band whole. **Beside Desktop's next-step box** in Settings below changes this.
 
 While a button has the focus in the terminal, a dim line under the buttons says why it is there: the kind of choice it came from and the sentence of Claude's reply it was read from, for example `from a yes/no question: "Should I push it?"`, or `from an either/or offer Claude made: "I can either patch the parser or rewrite the lexer."`. Desktop does not show this line yet.
 
@@ -175,10 +175,11 @@ The `--marketplace` flag adds this repo as a marketplace the first time. Then st
 
 ### Using it
 
-- **Terminal:** the buttons sit in a row above the prompt, with a dim `ctrl+x tab to pick` after them. Press ctrl+x then tab to focus the buttons, then Enter to send the focused one. In fullscreen mode you can also click a button. While one has the focus, a dim line under the row says why it is there.
+- **Terminal:** the buttons sit in a row above the prompt, numbered `[ 1 Yes ] [ 2 No ]`, with a dim `type 1-2 or ctrl+x tab` after them. Type a button's number as the whole prompt and press Enter to send that button's text, or press ctrl+x then tab to focus the buttons, then Enter to send the focused one. In fullscreen mode you can also click a button. While one has the focus, a dim line under the row says why it is there.
+- **Number keys** (terminal only): the digit must be the only thing you type (spaces round it are fine), 1 to the number of buttons. Anything else, such as `1.`, `10` or `option 2`, is sent as you typed it. When the reply has a numbered list that did not become the buttons, with an item numbered within them, `2` likely means Claude's item 2; and when its question asks for a number ("How many workers?", "Which port?"), `2` is the answer. Then the buttons show no numbers, the hint reads `ctrl+x tab to pick`, and every digit is sent as typed. While [band-toggle](#band-toggle) hides the band, a digit is sent as typed too. The digit goes through like any typed prompt, so the transcript shows the button's text as your own words (not marked as sent by the plugin), and it is logged as a click with `key: true`. Desktop and other apps never rewrite a digit, and their labels carry no number.
 - **Claude Desktop, Code tab:** click a button. When the app's own next-step box offers buttons for that reply, the band shows only the choices the box leaves out, so you don't get the same button twice. **Beside Desktop's next-step box** in [Settings](#settings) can hide the band there instead, or show everything.
 
-Button labels are plain text. A step from the repo starts with `⎇ ` and a suggestion from Haiku with `✦ `; the click sends the text without that mark. A click sends the text at once as your prompt, with no step where you can edit it first, so read the button before you click it.
+Button labels are plain text. A step from the repo starts with `⎇ ` and a suggestion from Haiku with `✦ `, after the number in the terminal; the click, or its number, sends the text without either. A click sends the text at once as your prompt, with no step where you can edit it first, so read the button before you click it.
 
 ### Turning it off
 

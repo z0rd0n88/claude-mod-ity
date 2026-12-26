@@ -33,7 +33,14 @@ declare module 'claude-code' {
       suggestCalls: number
       // Why the mod is off for this session, or '' while it works.
       apiGap: string
+      // The digits a numbered list of the last reply leaves open.
+      keyBlocked: readonly number[]
     }
+  }
+
+  interface PluginState {
+    // band-toggle's switch, read only: a digit isn't swapped while that mod hides the band.
+    'band-toggle': { hidden: boolean }
   }
 
   interface McpToolInputs {
