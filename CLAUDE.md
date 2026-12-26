@@ -15,7 +15,8 @@ claude plugin test mods/<mod> 2>&1 | grep -A8 '^(fail)'   # only the failures
 ```
 
 - The runner takes a mod folder, never a file, and has no name filter or `test.only`. To work on one test, read its line in the output.
-- **CI does not type-check.** `check.sh` runs `tsc` only where `.claude-plugin/types/` exists. That folder is gitignored, so CI skips it and stays green on a type error. A new worktree has none either: load the mod in a session once, or copy the folder from another checkout of the same mod. Then run `check.sh`, which also writes a missing `tsconfig.json`.
+- **CI does not type-check.** `check.sh` runs `tsc` only where `.claude-plugin/types/` exists. That folder is gitignored, so CI skips it and stays green on a type error. A new worktree has none either: load the mod in a session once, or copy the folder from another checkout of the same mod. Then run `check.sh`.
+- **Every mod commits its `tsconfig.json`.** Claude Code writes one into a mod folder that lacks it the first time a session loads it, and the verify-mods harness's `doctor` reads that as the mod changing after launch. Give a new mod the same file (`{"extends": "./.claude-plugin/types/tsconfig.json"}`); `check.sh` fails without it.
 - `check.sh` skips `mod-divider`, whose tests fail on Claude Code 2.1.323 and later ([#10](https://github.com/z0rd0n88/claude-mod-ity/issues/10)).
 
 ## Architecture

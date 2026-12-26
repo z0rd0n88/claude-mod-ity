@@ -65,5 +65,3 @@ Every run of `/nah-probes` logs its event this way, so the other checks show the
 ## Remove it
 
 Take the entry out of `CLAUDE_CODE_PLUGIN_DIRS` and start a new session. Its store keys (`plain`, `repo:…`, `long-value`, `count`) live only in this mod's own store.
-
-The first time a session loads a mod from a clone, Claude Code may write a `tsconfig.json` into its folder, and `/doctor` can flag it until you restart. That's expected; delete the file or ignore it.
