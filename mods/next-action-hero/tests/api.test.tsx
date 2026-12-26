@@ -1,14 +1,14 @@
 import { describe, expect, test } from 'claude-code/testing'
 
+import { answered, answerQuietly, ran } from './answer-quietly'
+
 const BAND = {
   plugin: 'next-action-hero',
   component: 'AbovePrompt',
   props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 20, bodyColumns: 80, scroll: { offset: 0, bodyRows: 20 }, view: {} },
 } as const
 
-const USAGE = { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
 const DONE = 'I fixed the parser and the tests pass.'
-const ran = (stdout: string, exitCode = 0, stderr = '') => ({ value: { exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false } })
 // A finished turn. `undefined` stands for a release that no longer hands the answer over.
 const turn = (answer: string | undefined, turnId: string, reason: 'answer' | 'aborted' = 'answer') =>
   ({ answer: answer as string, durationMs: 1, isAborted: reason !== 'answer', turnId, reason }) as const
@@ -95,26 +95,19 @@ describe('a changed plugin API', () => {
   })
 
   test('once the band is off, a turn reads no repo and asks Haiku nothing', { options: { suggest: true } }, async ($, on) => {
-    let runs = 0
-    let asked = 0
-    on('ui.log', () => ({ value: undefined }))
+    const quiet = answerQuietly(on, {
+      run: argv => (argv.includes('--show-toplevel') ? ran('/repo\n') : ran(' M a.ts\n')),
+      model: () => answered('Run the tests'),
+    })
     on('turn.complete', () => ({ text: '' }))
     on('tool.call', () => ({ result: { content: [] } }))
-    on('process.run', (_, e) => {
-      runs++
-      return JSON.stringify(e).includes('--show-toplevel') ? ran('/repo\n') : ran(' M a.ts\n')
-    })
-    on('model.complete', () => {
-      asked++
-      return { value: { isAnswered: true as const, text: 'Run the tests', usage: USAGE } }
-    })
 
     await $.turn.complete(turn(undefined, 't1'))
     await $.tool.call({ tool: 'Write', file_path: '/repo/a.ts', content: 'x' })
     await $.turn.complete(turn(DONE, 't2'))
     await settle()
 
-    expect([runs, asked]).toEqual([0, 0])
+    expect([quiet.runs.length, quiet.models.length]).toEqual([0, 0])
     const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
     expect(await band.find({ type: 'Button' })).toBeUndefined()
     await band.unmount()
@@ -125,15 +118,12 @@ describe('a changed plugin API', () => {
   // when it throws, so the real resolve still runs. It was checked by hand with a stub engine instead.
 
   test('a failed Haiku call logs its own line and leaves the band on', { options: { suggest: true } }, async ($, on) => {
-    const logs: string[] = []
-    on('ui.log', (_, e) => {
-      logs.push(JSON.stringify(e))
-      return { value: undefined }
+    const { logs } = answerQuietly(on, {
+      model: () => {
+        throw new Error('offline')
+      },
     })
     on('turn.complete', () => ({ text: '' }))
-    on('model.complete', () => {
-      throw new Error('offline')
-    })
 
     await $.turn.complete(turn(DONE, 't1'))
     await settle(() => logs.length > 0)
