@@ -146,25 +146,34 @@ describe('answerQuietly’s store', () => {
     expect([...by.keys()].sort()).toEqual(['model.complete', 'store.delete', 'store.get', 'store.keys', 'store.set', 'ui.log'])
   })
 
-  test('an unset key reads as version 0; each write counts up; a stale ifVersion writes nothing', () => {
+  test('a get gives back the value itself, or undefined when unset', () => {
     const { quiet, call } = handlers()
-    expect(call('store.get', { key: 'buttons' })).toEqual({ version: 0 })
-    expect(call('store.set', { key: 'buttons', value: ['a'], ifVersion: 0 })).toEqual({ isSet: true, version: 1 })
-    expect(call('store.set', { key: 'buttons', value: ['b'], ifVersion: 0 })).toEqual({ isSet: false, version: 1 })
-    expect(call('store.set', { key: 'buttons', value: ['c'] })).toEqual({ isSet: true, version: 2 })
-    expect(call('store.get', { key: 'buttons' })).toEqual({ value: ['c'], version: 2 })
+    expect(call('store.get', { key: 'buttons' })).toBeUndefined()
+    call('store.set', { key: 'buttons', value: ['a'] })
+    call('store.set', { key: 'buttons', value: ['c'] })
+    expect(call('store.get', { key: 'buttons' })).toEqual(['c'])
     expect(quiet.store.get('buttons')).toEqual(['c'])
-    expect(quiet.storeCalls.map(c => c.op)).toEqual(['get', 'set', 'set', 'set', 'get'])
+    expect(quiet.storeCalls.map(c => c.op)).toEqual(['get', 'set', 'set', 'get'])
   })
 
   test('starts from what the test gives, and keys and delete follow it', () => {
     const { quiet, call } = handlers({ global: ['Run the tests'] })
-    expect(call('store.get', { key: 'global' })).toEqual({ value: ['Run the tests'], version: 1 })
+    expect(call('store.get', { key: 'global' })).toEqual(['Run the tests'])
     expect(call('store.keys')).toEqual(['global'])
     call('store.delete', { key: 'global' })
     expect(call('store.keys')).toEqual([])
-    expect(call('store.get', { key: 'global' })).toEqual({ version: 0 })
+    expect(call('store.get', { key: 'global' })).toBeUndefined()
     expect(quiet.store.size).toBe(0)
+  })
+
+  test('env answers only when given, and a name it lacks reads as unset', () => {
+    const by = new Map<string, Handler>()
+    answerQuietly((call: string, answer: Handler) => by.set(call, answer), { env: { CLAUDE_CODE_ENTRYPOINT: 'cli' } })
+    expect(by.get('env.get')!(undefined, { name: 'CLAUDE_CODE_ENTRYPOINT' }).value).toBe('cli')
+    expect(by.get('env.get')!(undefined, { name: 'HOME' }).value).toBeUndefined()
+    const none = new Map<string, unknown>()
+    answerQuietly((call: string, answer: unknown) => none.set(call, answer))
+    expect(none.has('env.get')).toBe(false)
   })
 
   test('false leaves the store, and run stays off unless asked', () => {

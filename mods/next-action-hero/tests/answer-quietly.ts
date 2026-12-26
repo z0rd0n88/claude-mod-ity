@@ -21,7 +21,7 @@ export const answered = (text: string) => ({ value: { isAnswered: true as const,
 export const ran = (stdout: string, exitCode = 0, stderr = '') => ({ value: { exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false } })
 
 export type ModelCall = { model: string; system: string; prompt: string; maxTokens?: number; timeoutMs?: number }
-export type StoreCall = { op: 'get' | 'set' | 'keys' | 'delete'; key?: string; value?: unknown; ifVersion?: number }
+export type StoreCall = { op: 'get' | 'set' | 'keys' | 'delete'; key?: string; value?: unknown }
 type Answer = { value: unknown } | Promise<{ value: unknown }>
 
 // The kit's on(), as far as this helper uses it. The kit's own types live in the engine and are not in the repo.
@@ -39,6 +39,11 @@ export interface Overrides {
    * fails, gh finds nothing). A function answers each command after it is recorded.
    */
   run?: boolean | ((argv: readonly string[]) => Answer)
+  /**
+   * Off by default, since some tests answer env.get themselves and the kit refuses a call answered twice. An object answers each
+   * env.get from it, and a name it lacks reads as unset: `{ CLAUDE_CODE_ENTRYPOINT: 'cli' }` for a terminal session.
+   */
+  env?: false | Readonly<Record<string, string | undefined>>
 }
 
 export interface Quiet {
@@ -78,20 +83,16 @@ export function answerQuietly(on: On, overrides: Overrides = {}): Quiet {
   }
 
   if (overrides.store !== false) {
-    // A version per key, as the engine keeps one: 0 for unset, one more for each write.
-    const versions = new Map<string, number>()
-    const version = (key: string): number => versions.get(key) ?? (quiet.store.has(key) ? 1 : 0)
+    // $.store.get resolves to the value itself, or undefined when unset: what mod-divider reads, and what a live run of the
+    // nah-probes mod showed on Dec 25 (a set, then a get, gave the same value back).
     on('store.get', (_, e: { key: string }) => {
       quiet.storeCalls.push({ op: 'get', key: e.key })
-      return { value: quiet.store.has(e.key) ? { value: quiet.store.get(e.key), version: version(e.key) } : { version: 0 } }
+      return { value: quiet.store.get(e.key) }
     })
-    on('store.set', (_, e: { key: string; value: unknown; ifVersion?: number }) => {
-      quiet.storeCalls.push({ op: 'set', key: e.key, value: e.value, ...(e.ifVersion !== undefined && { ifVersion: e.ifVersion }) })
-      const now = version(e.key)
-      if (e.ifVersion !== undefined && e.ifVersion !== now) return { value: { isSet: false, version: now } }
+    on('store.set', (_, e: { key: string; value: unknown }) => {
+      quiet.storeCalls.push({ op: 'set', key: e.key, value: e.value })
       quiet.store.set(e.key, e.value)
-      versions.set(e.key, now + 1)
-      return { value: { isSet: true, version: now + 1 } }
+      return { value: undefined }
     })
     on('store.keys', () => {
       quiet.storeCalls.push({ op: 'keys' })
@@ -99,11 +100,14 @@ export function answerQuietly(on: On, overrides: Overrides = {}): Quiet {
     })
     on('store.delete', (_, e: { key: string }) => {
       quiet.storeCalls.push({ op: 'delete', key: e.key })
-      // Unset again, as a key never written: version 0. The engine's own version after a delete was not checked.
       quiet.store.delete(e.key)
-      versions.delete(e.key)
       return { value: undefined }
     })
+  }
+
+  const { env } = overrides
+  if (env) {
+    on('env.get', (_, e: { name: string }) => ({ value: env[e.name] }))
   }
 
   const { run } = overrides
