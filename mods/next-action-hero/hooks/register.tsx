@@ -26,6 +26,8 @@ const suggestCalls = atom({ plugin: 'next-action-hero', key: 'suggestCalls' } as
 const apiGap = atom({ plugin: 'next-action-hero', key: 'apiGap' } as const, '')
 // The digits a numbered list in the last reply leaves open: typed alone, "2" may mean Claude's item 2, not button 2.
 const keyBlocked = atom({ plugin: 'next-action-hero', key: 'keyBlocked' } as const, [] as readonly number[])
+// band-toggle's switch. While it hides the band, no number shows, so a typed digit is sent as typed.
+const bandHidden = atom({ plugin: 'band-toggle', key: 'hidden' } as const, false)
 
 const MAX = 8
 // A button shows its whole text, the exact prompt a click sends; a longer choice is never drawn.
@@ -838,7 +840,17 @@ const same = (a: Choices, b: Choices): boolean => a.length === b.length && a.eve
  * with the same number. `numbers` holds, for each button shown, the number it had in a numbered list of the reply. Every
  * numbered line counts, in code blocks and quotes too, and a list that became buttons counts once.
  */
+// A closing question that asks for a number: then a digit typed alone is the answer, not a button.
+const ASKS_NUMBER = /\b(?:how (?:many|much|long|often|big|far)|what (?:number|port|version|size|count|percent(?:age)?|value)|which (?:number|port|line|version|step|item)|pick a number|a number (?:from|between))\b/i
+
+/** Whether the reply's last question asks for a number, such as "How many workers?". */
+export function asksForNumber(answer: string): boolean {
+  const questions = answer.slice(-600).split(/(?<=[.?!])\s+/).filter(q => q.trim().endsWith('?'))
+  return questions.some(q => ASKS_NUMBER.test(q))
+}
+
 export function blockedDigits(answer: string, numbers: readonly (number | undefined)[]): number[] {
+  if (asksForNumber(answer)) return [1, 2, 3, 4, 5, 6, 7, 8, 9]
   const seen = new Map<number, number>()
   for (const line of answer.replace(/\r\n?/g, '\n').split('\n')) {
     const m = /^[\s>]*(?:\*\*|__)?(?:\((\d+)\)|(\d+)[.)])(?:\*\*|__)?\s/.exec(line)
@@ -864,6 +876,7 @@ async function keyedChoice($: EngineInterface, e: { text: string; origin?: { kin
   // One digit in doubt turns them all off for the turn, as the band then draws no numbers.
   if (n > list.length || !(await read($, shownFor)) || (await read($, keyBlocked)).some(b => b <= list.length)) return undefined
   if ((await $.env.get('CLAUDE_CODE_ENTRYPOINT')) !== 'cli') return undefined
+  if (await read($, bandHidden)) return undefined
   const turnId = await read($, shownFor)
   const from = await read($, source)
   // The same guard as a press: whichever empties the list sends, so a digit and a click never both do.

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { blockedDigits } from '../hooks/register'
+import { asksForNumber, blockedDigits } from '../hooks/register'
 
 const BAND = {
   plugin: 'next-action-hero',
@@ -254,5 +254,22 @@ describe('blockedDigits', () => {
     expect(blockedDigits('1. a\n2. b', [1, 2])).toEqual([])
     expect(blockedDigits('1. a\n2. b\n\n1. c', [1, 2])).toEqual([1])
     expect(blockedDigits('> 3) quoted\n(4) bracketed\n  **5.** bold\n10. ten', [])).toEqual([3, 4, 5])
+  })
+})
+
+describe('a reply that asks for a number', () => {
+  test('a digit typed after "how many" is the answer, sent as typed, and the labels carry no numbers', async ($, on) => {
+    const { sent } = session(on)
+    await $.turn.complete(turn('Should I push it? Also, how many workers should the pool use?'))
+    await $.prompt.submit(typed('2'))
+    expect(sent).toEqual(['2'])
+  })
+
+  test('asksForNumber reads only the questions', () => {
+    expect(asksForNumber('How many retries?')).toBe(true)
+    expect(asksForNumber('Should I push it? Which port should it listen on?')).toBe(true)
+    expect(asksForNumber('Should I push it?')).toBe(false)
+    expect(asksForNumber('I counted how many files changed. Should I push it?')).toBe(false)
+    expect(blockedDigits('How many workers?', [1, 2])).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
   })
 })

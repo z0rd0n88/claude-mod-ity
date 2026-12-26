@@ -1,6 +1,6 @@
 {
   "name": "next-action-hero",
-  "version": "0.3.1",
+  "version": "0.2.4",
   "description": "Buttons above the prompt for the choices Claude's last reply offered: yes/no, A/B/C, list items, Next: lines. When a reply offers none, a marked step the turn left open in the repo. A click sends that choice as your prompt.",
   "author": {
     "name": "z0rd0n88"

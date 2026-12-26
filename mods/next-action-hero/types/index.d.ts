@@ -38,6 +38,11 @@ declare module 'claude-code' {
     }
   }
 
+  interface PluginState {
+    // band-toggle's switch, read only: a digit isn't swapped while that mod hides the band.
+    'band-toggle': { hidden: boolean }
+  }
+
   interface McpToolInputs {
     // Desktop's next-step box: the app's own tool, which no generated type root declares.
     mcp__ccd_turn__wrap_up: { recap: string; ask?: string; blocked?: boolean; actions?: readonly { label?: string; action?: string }[] }
