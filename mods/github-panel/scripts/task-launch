@@ -38,6 +38,7 @@ import shutil
 import subprocess
 import sys
 import time
+import unicodedata
 
 REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")
 NUMBER = re.compile(r"^[1-9][0-9]{0,8}$")
@@ -134,19 +135,28 @@ def item_text(repo, kind, number):
             refuse("fork_head", repo + "#" + number + " has its branch in " + source
                    + ". Task does not run code from forks: the job would check it out with its settings and hooks active.")
         parts.append(("Code at commit " + sha, {"user": {"login": source}, "author_association": "COLLABORATOR"}, ""))
-    rows = [(h, (x.get("user") or {}).get("login") or "unknown", x.get("author_association") or "NONE", shown(b))
-            for h, x, b in parts]
+    # headings carry GitHub fields too (a file path, a review state), and logins come from GitHub: cleaned the same way
+    rows = [(shown(h), shown((x.get("user") or {}).get("login")) or "unknown", x.get("author_association") or "NONE",
+             shown(b)) for h, x, b in parts]
     return rows, sha
 
 
-ZERO_WIDTH = re.compile("[\u200b-\u200d\u2060\ufeff]")
 COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.S)
+# Letters and marks that draw as nothing: Hangul fillers and variation selectors
+BLANK = re.compile("[\u115f\u1160\u3164\uffa0\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+
+
+def seen(ch):
+    """False for a character that shows as nothing or moves other text: format characters (zero-width, bidi
+    controls, tag characters), control characters other than newline and tab, private-use, surrogates and
+    unassigned code points."""
+    return ch in "\n\t" or unicodedata.category(ch) not in ("Cf", "Cc", "Co", "Cs", "Cn")
 
 
 def shown(text):
-    """Text as GitHub shows it to the owner: no HTML comments (an unclosed one hides the rest) and no zero-width
+    """Text as GitHub shows it to the owner: no HTML comments (an unclosed one hides the rest) and no invisible
     characters, so what the owner reads before accepting is what the job gets."""
-    text = ZERO_WIDTH.sub("", text or "")
+    text = BLANK.sub("", "".join(filter(seen, re.sub(r"\r\n?", "\n", text or ""))))
     while True:  # removing one comment can join the pieces of another, as in "<!<!-- x -->-- y -->"
         less = COMMENT.sub("", text)
         if less == text:
