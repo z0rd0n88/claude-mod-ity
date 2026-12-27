@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Validate, test, and type-check every mod. tsc runs only where the engine has written .claude-plugin/types/.
+# Each mod commits its tsconfig.json: Claude Code writes one into a mod that lacks it the first time a session loads it,
+# and the verify-mods harness reads that write as the mod changing after launch.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 rc=0
@@ -9,8 +11,9 @@ for mod in mods/*/ themes/*/; do
   if [ "$mod" = "mods/mod-divider/" ]; then echo "skipped: see issue #10"; continue; fi
   claude plugin validate "$mod" || rc=1
   claude plugin test "$mod" || rc=1
-  if [ -d "$mod/.claude-plugin/types" ]; then
-    [ -f "$mod/tsconfig.json" ] || printf '{\n  "extends": "./.claude-plugin/types/tsconfig.json"\n}\n' > "$mod/tsconfig.json"
+  if [ ! -f "$mod/tsconfig.json" ]; then
+    echo "missing ${mod}tsconfig.json: commit one that extends ./.claude-plugin/types/tsconfig.json"; rc=1
+  elif [ -d "$mod/.claude-plugin/types" ]; then
     npx -y -p typescript tsc -p "$mod" || rc=1
   else
     echo "tsc skipped: no .claude-plugin/types (load the mod in a session once)"

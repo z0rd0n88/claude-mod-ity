@@ -1,0 +1,9 @@
+{
+  "name": "nah-probes",
+  "version": "0.0.1",
+  "description": "Temporary live checks for the next-action-hero build plan: $.ui.log, prompt rewriting, $.store keys and lost writes, and who can run a slash command.",
+  "author": {
+    "name": "z0rd0n88"
+  },
+  "license": "MIT"
+}
