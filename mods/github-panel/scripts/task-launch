@@ -102,10 +102,17 @@ def refuse(reason, detail, **more):
     finish(dict({"ok": False, "reason": reason, "detail": detail}, **more), 0)
 
 
+# The pane gives the launcher 120 s in all; past this every call is cut short, so it answers before being killed.
+DEADLINE = time.monotonic() + 100
+
+
 def run(argv, **kw):
-    """subprocess.run with output captured as text and a time limit (git fetch gets twice as long): a hung gh, git or
-    tmux is refused as timeout, not left to stall the pane past its own limit."""
-    limit = float(os.environ.get("TASK_TIMEOUT") or 30) * (2 if "fetch" in argv else 1)
+    """subprocess.run with output captured as text and a time limit (git fetch and worktree add get twice as long),
+    within one deadline for the whole run: a hung gh, git or tmux is refused as timeout, not left to stall the pane."""
+    limit = min(float(os.environ.get("TASK_TIMEOUT") or 30) * (2 if "fetch" in argv or "worktree" in argv else 1),
+                DEADLINE - time.monotonic())
+    if limit <= 0:
+        refuse("timeout", "the launcher ran out of time before " + " ".join(argv[:3]))
     try:
         return subprocess.run(argv, capture_output=True, text=True, timeout=limit, **kw)
     except subprocess.TimeoutExpired:
@@ -147,7 +154,7 @@ def item_text(repo, kind, number):
                    + ". Task does not run code from forks: the job would check it out with its settings and hooks active.")
         parts.append(("Code at commit " + sha, {"user": {"login": source}, "author_association": "COLLABORATOR"}, ""))
     # headings carry GitHub fields too (a file path, a review state), and logins come from GitHub: cleaned the same way
-    rows = [(shown(h), shown((x.get("user") or {}).get("login")) or "unknown", x.get("author_association") or "NONE",
+    rows = [(shown(h), shown((x.get("user") or {}).get("login")) or "(deleted user)", x.get("author_association") or "NONE",
              shown(b)) for h, x, b in parts]
     return rows, sha
 
@@ -244,19 +251,23 @@ def can_write(repo, login):
         return False
 
 
-def fresh_worktree(path, dest):
+def fresh_worktree(path, dest, env):
     """A detached worktree of origin's default branch, freshly fetched, for the job alone: the clone's own branch and
     files are never touched, and two jobs in one repo can run side by side."""
     git = ["git", "-C", path]
-    r = run(git + ["fetch", "--quiet", "origin"])
-    if r.returncode != 0:
-        refuse("launch_failed", "could not fetch origin in " + path + ": " + (r.stderr.strip() or "exit " + str(r.returncode)))
     # asked of origin itself: a local refs/remotes/origin/HEAD is missing after `git remote add`, and can be stale
     r = run(git + ["ls-remote", "--symref", "origin", "HEAD"])
     m = re.search(r"^ref: refs/heads/(\S+)\tHEAD$", r.stdout, re.M)
     if not m:
-        refuse("launch_failed", "could not read origin's default branch in " + path)
-    r = run(git + ["worktree", "add", "--quiet", "--detach", dest, "refs/remotes/origin/" + m.group(1)])
+        refuse("launch_failed", "could not read origin's default branch in " + path + ": " + r.stderr.strip())
+    # that branch by name, so a clone whose fetch refspec leaves it out still gets it fresh
+    ref = "refs/remotes/origin/" + m.group(1)
+    r = run(git + ["fetch", "--quiet", "origin", "+refs/heads/" + m.group(1) + ":" + ref])
+    if r.returncode != 0:
+        refuse("launch_failed", "could not fetch origin in " + path + ": " + (r.stderr.strip() or "exit " + str(r.returncode)))
+    # The checkout runs the clone's post-checkout hook: with the job's environment, not every secret this caller holds.
+    # Fetching needs the caller's own (SSH agent, GIT_SSH_COMMAND), and runs no hooks.
+    r = run(git + ["worktree", "add", "--quiet", "--detach", dest, ref], env=env)
     if r.returncode != 0:
         refuse("launch_failed", "could not add a worktree at " + dest + ": " + r.stderr.strip())
 
@@ -312,8 +323,8 @@ def main(argv):
     result = {
         "ok": True, "checkout": path, "session": name, "url": url,
         # "=" makes tmux match the name exactly: closing issue 1 must not close issue 12
-        "attach": "tmux -L " + shlex.quote(sock) + " attach -t =" + name,
-        "close": "tmux -L " + shlex.quote(sock) + " kill-session -t =" + name,
+        "attach": "tmux -L " + shlex.quote(sock) + " attach -t '=" + name + "'",
+        "close": "tmux -L " + shlex.quote(sock) + " kill-session -t '=" + name + "'",
     }
 
     # Panes stay after their command exits (remain-on-exit, below), so a finished job's session is cleared here
@@ -343,8 +354,6 @@ def main(argv):
     if dry:
         finish(dict(result, dry_run=True, prompt=prompt), 0)
 
-    fresh_worktree(path, worktree)
-    result["worktree"] = worktree
     os.makedirs(os.path.dirname(snapshot), exist_ok=True)
     with open(snapshot, "w") as f:
         f.write("# Saved text of " + url + "\n\nSaved " + time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -362,13 +371,19 @@ def main(argv):
     keep |= {k for use, names in PROVIDER_ENV.items() if switched_on(use) for k in names}
     prefixes = ENV_KEEP_PREFIXES + tuple(p for use, ps in PROVIDER_PREFIXES.items() if switched_on(use) for p in ps)
     env = {k: v for k, v in os.environ.items() if k in keep or k.startswith(prefixes)}
+    fresh_worktree(path, worktree, env)
+    result["worktree"] = worktree
+
+    def failed(detail):  # the press made a worktree nobody will use: take it back
+        run(["git", "-C", path, "worktree", "remove", "--force", worktree])
+        refuse("launch_failed", detail)
     # cwd, not -c: tmux expands "#" formats in -c, so a path like x##y would start the job in x#y
     # remain-on-exit keeps a pane whose claude exits, so its last output can be read back below.
     r = run(tmux + ["new-session", "-d", "-s", name, "-e", "CLAUDE_FLAGS=" + FLAGS,
                     "claude " + FLAGS + " " + shlex.quote(prompt), ";", "set-option", "-g", "remain-on-exit", "on"],
             cwd=worktree, env=env)
     if r.returncode != 0:
-        refuse("launch_failed", (r.stderr or r.stdout).strip() or "tmux refused to start the session")
+        failed((r.stderr or r.stdout).strip() or "tmux refused to start the session")
     # Watch the first seconds: a claude that is not signed in, or refuses a flag, exits within them.
     # ponytail: a claude that waits at a prompt still reads as started; only a later look at the session tells.
     for _ in range(10):
@@ -378,7 +393,7 @@ def main(argv):
             said = run(tmux + ["capture-pane", "-p", "-S", "-", "-t", "=" + name + ":"]).stdout
             run(tmux + ["kill-session", "-t", "=" + name])
             tail = " / ".join(line.strip() for line in said.splitlines() if line.strip())[-500:]
-            refuse("launch_failed", "claude exited in its first seconds in " + worktree + (": " + tail if tail else ""))
+            failed("claude exited in its first seconds in " + worktree + (": " + tail if tail else ""))
     finish(result, 0)
 
 

@@ -146,6 +146,7 @@ run --dry-run acme/sandbox issue 22;   expect "comments that cannot be read are 
 # The clone is on its own branch with work in progress; the job must not touch either.
 upstream acme/Sandbox; upstream acme/hashy
 git -C "$WORK/home/Projects/sandbox" checkout -q -b mine; echo wip > "$WORK/home/Projects/sandbox/notes.txt"
+printf '#!/bin/sh\necho "PLANT=${SECRET_PLANT-unset}" > "%s"\n' "$WORK/hook.out" > "$WORK/home/Projects/sandbox/.git/hooks/post-checkout"; chmod +x "$WORK/home/Projects/sandbox/.git/hooks/post-checkout"
 OUT=$(bash -c '"$0" acme/sandbox issue 12' "$LAUNCH" 2>&1); RC=$?
 [ "$RC" = 0 ] && [ "$(field ok)" = True ] && ok "launch reports ok (remote matched case-insensitively)" || bad "launch reports ok"
 [ "$(field checkout)" = "$WORK/home/Projects/sandbox" ] && ok "it picked the primary checkout, not the worktree" || bad "checkout"
@@ -158,6 +159,7 @@ WT=$(field worktree)
   ok "the worktree is at origin's default branch" || bad "worktree commit"
 [ "$(git -C "$WORK/home/Projects/sandbox" symbolic-ref --short HEAD)" = mine ] && [ -f "$WORK/home/Projects/sandbox/notes.txt" ] &&
   ok "the clone's branch and work in progress are untouched" || bad "clone touched"
+grep -qx 'PLANT=unset' "$WORK/hook.out" && ok "the clone's post-checkout hook runs without the caller's other secrets" || bad "hook env: $(cat "$WORK/hook.out" 2>&1)"
 [ "$(sed -n 2,4p "$FAKE_OUT" | tr '\n' ' ')" = "3 --permission-mode auto " ] && ok "claude runs in auto mode, the whole instruction one argv" || bad "argv"
 grep -q 'big-next-job skill in Run mode on this GitHub issue: https://github.com/acme/sandbox/issues/12' "$FAKE_OUT" && ok "the prompt names the skill and the item URL" || bad "prompt"
 SNAP="$XDG_CACHE_HOME/gh-task-launch/$(field session).md"
@@ -202,6 +204,7 @@ OUT=$(TASK_SOCKET=gh-fail FAKE_FAIL=1 TASK_KEEP_ENV="FAKE_OUT:FAKE_SLEEP:FAKE_FA
 expect "a claude that exits in its first seconds is launch_failed" 0 launch_failed
 grep -q 'not logged in' <<<"$(field detail)" && ok "the failure carries claude's last output" || bad "failure output"
 tmux -L gh-fail ls 2>/dev/null | grep -q issue-30 && bad "dead session left behind" || ok "the dead session is cleaned up"
+ls "$XDG_CACHE_HOME/gh-task-launch/worktrees" | grep -q issue-30 && bad "worktree of a failed launch left behind" || ok "a failed launch takes its worktree back"
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

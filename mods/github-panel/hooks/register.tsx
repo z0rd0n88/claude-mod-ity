@@ -14,7 +14,7 @@ const nav = atom(
     repos: [], hidden: [], owner: ALL, repo: ALL, kind: 'issue', state: 'open', who: 'anyone', sort: 'updated',
     label: '', query: '', limit: PAGE, items: [], launched: {},
   } as Nav,
-  { shape: 'nav-4' },
+  { shape: 'nav-6' },
 )
 
 /** What the person can choose; a change to any of it starts a new search. */
@@ -234,7 +234,7 @@ async function launch($: EngineInterface, item: Item, kind: Kind, accepting = fa
   const { confirm } = await read($, nav)
   const accept = accepting && confirm?.id === id && fresh(confirm, await $.clock.now()) ? confirm.digest : ''
   await update($, nav, n => ({ ...n, confirm: undefined }))
-  if (accepting && !accept) return void (await say('Not started: that text was shown over ten minutes ago. Press Task to read it again.'))
+  if (accepting && !accept) return void (await say('Not started: Start anyway works once, within ten minutes of the text being shown. Press Task to read it again.'))
   await say('Starting')
   try {
     const ran = await $.process.run(

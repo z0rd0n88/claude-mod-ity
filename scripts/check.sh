@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Validate, test, and type-check every mod. tsc runs only where the engine has written .claude-plugin/types/.
+# Validate, test, and type-check every mod, and run any scripts/tests/run.sh it bundles. tsc runs only where the engine has written .claude-plugin/types/.
 # Each mod commits its tsconfig.json: Claude Code writes one into a mod that lacks it the first time a session loads it,
 # and the verify-mods harness reads that write as the mod changing after launch.
 set -uo pipefail
