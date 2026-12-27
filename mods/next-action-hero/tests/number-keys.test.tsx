@@ -144,6 +144,18 @@ describe('number keys', () => {
     expect(sent).toEqual(['1'])
   })
 
+  test('while band-toggle hides the band a digit is sent as typed, and picks again once it shows', async ($, on) => {
+    const { sent } = session(on)
+    let isHidden = true
+    on('state.get', { plugin: 'band-toggle', key: 'hidden' }, () => ({ value: { value: isHidden, version: 1 } }))
+    await $.turn.complete(turn('Should I push it?'))
+    await $.prompt.submit(typed('2'))
+    isHidden = false
+    await $.turn.complete(turn('Should I push it?', 't2'))
+    await $.prompt.submit(typed('2'))
+    expect(sent).toEqual(['2', 'No'])
+  })
+
   test('a digit claims the buttons as a press does, so they send once', async ($, on) => {
     const { sent } = session(on)
     await $.turn.complete(turn('Should I push it?'))
@@ -261,6 +273,9 @@ describe('a reply that asks for a number', () => {
   test('a digit typed after "how many" is the answer, sent as typed, and the labels carry no numbers', async ($, on) => {
     const { sent } = session(on)
     await $.turn.complete(turn('Should I push it? Also, how many workers should the pool use?'))
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    expect((await band.find({ type: 'Button', key: 'choice-0' }))?.text).toBe('Yes')
+    await band.unmount()
     await $.prompt.submit(typed('2'))
     expect(sent).toEqual(['2'])
   })
@@ -271,5 +286,11 @@ describe('a reply that asks for a number', () => {
     expect(asksForNumber('Should I push it?')).toBe(false)
     expect(asksForNumber('I counted how many files changed. Should I push it?')).toBe(false)
     expect(blockedDigits('How many workers?', [1, 2])).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
+  })
+
+  test('each way of asking for a number counts, near the end of the reply only', () => {
+    for (const q of ['How long should it wait?', 'What port should it use?', 'Can you give me a number between 1 and 5?']) expect(asksForNumber(q)).toBe(true)
+    expect(asksForNumber(`How many retries? ${'I set it to three and moved on. '.repeat(30)}Should I push it?`)).toBe(false)
+    expect(asksForNumber(`How many retries should it make? ${'The default is three. '.repeat(5)}`)).toBe(true)
   })
 })
