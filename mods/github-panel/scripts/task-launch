@@ -22,11 +22,12 @@ Output:  one JSON line. {"ok": true, "checkout", "worktree", "session", "attach"
          {"ok": false, "reason", "detail"}, with "names", "digest" and "outside" on outside_voice. Exit 0
          whenever that line was printed; read "ok".
 Reasons: bad_args · missing_tool · no_checkout · ambiguous_checkout · already_running ·
-         unreadable · wrong_kind · outside_voice · fork_head · launch_failed
+         unreadable · wrong_kind · outside_voice · fork_head · launch_failed · timeout · internal_error
 Env:     TASK_ROOTS   colon-separated dirs searched for checkouts, 3 levels deep (default: ~/projects)
          TASK_SOCKET  tmux server name (default: gh-task-<hash of the session name>, one server per job)
          TASK_PINS    pin file (default: ~/.config/gh-task-launch/checkouts.tsv)
          TASK_KEEP_ENV  colon-separated extra variable names passed to the job (the rest are dropped)
+         TASK_TIMEOUT seconds each gh, git or tmux call may take (default: 30; git fetch twice that)
 Pin a checkout when two clones share a remote: one "owner/repo<TAB>/abs/path" per line.
 """
 import hashlib
@@ -101,8 +102,18 @@ def refuse(reason, detail, **more):
     finish(dict({"ok": False, "reason": reason, "detail": detail}, **more), 0)
 
 
+def run(argv, **kw):
+    """subprocess.run with output captured as text and a time limit (git fetch gets twice as long): a hung gh, git or
+    tmux is refused as timeout, not left to stall the pane past its own limit."""
+    limit = float(os.environ.get("TASK_TIMEOUT") or 30) * (2 if "fetch" in argv else 1)
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, timeout=limit, **kw)
+    except subprocess.TimeoutExpired:
+        refuse("timeout", " ".join(argv[:3]) + " took over " + str(int(limit)) + "s")
+
+
 def gh_json(path, pages=False):
-    r = subprocess.run(["gh", "api"] + (["--paginate", "--slurp"] if pages else []) + [path], capture_output=True, text=True)
+    r = run(["gh", "api"] + (["--paginate", "--slurp"] if pages else []) + [path])
     if r.returncode != 0:
         refuse("unreadable", "could not read " + path + " with gh: " + (r.stderr.strip() or "exit " + str(r.returncode)))
     data = json.loads(r.stdout)
@@ -175,7 +186,7 @@ def quoted(body):
 
 
 def origin(path):
-    r = subprocess.run(["git", "-C", path, "remote", "get-url", "origin"], capture_output=True, text=True)
+    r = run(["git", "-C", path, "remote", "get-url", "origin"])
     m = ORIGIN.search(r.stdout.strip())
     return m.group(1) if m else None
 
@@ -203,8 +214,7 @@ def find_checkout(target, roots, pins):
                 if len(parts) == 2 and parts[0].lower() == want:
                     # A pin must be a clone whose remote names this repo (or its old name). The host part may be
                     # anything, such as an SSH alias (git@github.com-work:o/r): that is what pins are for.
-                    got = subprocess.run(["git", "-C", parts[1], "remote", "get-url", "origin"], capture_output=True,
-                                         text=True) if os.path.isdir(parts[1]) else None
+                    got = run(["git", "-C", parts[1], "remote", "get-url", "origin"]) if os.path.isdir(parts[1]) else None
                     m = PIN_ORIGIN.search(got.stdout.strip()) if got and got.returncode == 0 else None
                     o = m.group(1) if m else None
                     if not o or (o.lower() != want and not renamed_to(o, want)):
@@ -226,7 +236,7 @@ def can_write(repo, login):
     dependabot[bot] and a failed lookup included, is outside (fail closed)."""
     if not LOGIN.match(login):
         return False
-    r = subprocess.run(["gh", "api", "repos/" + repo + "/collaborators/" + login + "/permission"], capture_output=True, text=True)
+    r = run(["gh", "api", "repos/" + repo + "/collaborators/" + login + "/permission"])
     try:
         # "permission" reads maintain as write and triage as read
         return r.returncode == 0 and json.loads(r.stdout).get("permission") in ("admin", "write")
@@ -238,23 +248,22 @@ def fresh_worktree(path, dest):
     """A detached worktree of origin's default branch, freshly fetched, for the job alone: the clone's own branch and
     files are never touched, and two jobs in one repo can run side by side."""
     git = ["git", "-C", path]
-    r = subprocess.run(git + ["fetch", "--quiet", "origin"], capture_output=True, text=True)
+    r = run(git + ["fetch", "--quiet", "origin"])
     if r.returncode != 0:
         refuse("launch_failed", "could not fetch origin in " + path + ": " + (r.stderr.strip() or "exit " + str(r.returncode)))
     # asked of origin itself: a local refs/remotes/origin/HEAD is missing after `git remote add`, and can be stale
-    r = subprocess.run(git + ["ls-remote", "--symref", "origin", "HEAD"], capture_output=True, text=True)
+    r = run(git + ["ls-remote", "--symref", "origin", "HEAD"])
     m = re.search(r"^ref: refs/heads/(\S+)\tHEAD$", r.stdout, re.M)
     if not m:
         refuse("launch_failed", "could not read origin's default branch in " + path)
-    r = subprocess.run(git + ["worktree", "add", "--quiet", "--detach", dest, "refs/remotes/origin/" + m.group(1)],
-                       capture_output=True, text=True)
+    r = run(git + ["worktree", "add", "--quiet", "--detach", dest, "refs/remotes/origin/" + m.group(1)])
     if r.returncode != 0:
         refuse("launch_failed", "could not add a worktree at " + dest + ": " + r.stderr.strip())
 
 
 def renamed_to(old, want):
     """GitHub answers a renamed repo's old name with its new one."""
-    r = subprocess.run(["gh", "api", "repos/" + old, "--jq", ".full_name"], capture_output=True, text=True)
+    r = run(["gh", "api", "repos/" + old, "--jq", ".full_name"])
     return r.returncode == 0 and r.stdout.strip().lower() == want
 
 
@@ -287,7 +296,9 @@ def main(argv):
     if not os.path.isdir(path):
         refuse("no_checkout", "pinned path does not exist: " + path)
 
-    name = re.sub(r"[^a-z0-9_-]", "_", ("task-" + repo.replace("/", "-") + "-" + kind + "-" + number).lower())
+    # the hash keeps names apart that fold alike, such as acme-x/y and acme/x-y
+    name = re.sub(r"[^a-z0-9_-]", "_", ("task-" + repo.replace("/", "-") + "-" + kind + "-" + number).lower()) + "-" \
+        + hashlib.sha256((repo.lower() + "#" + kind + "#" + number).encode()).hexdigest()[:8]
     # One tmux server per job: a server keeps the environment it started with, so a shared one would hand every later
     # job the first press's. Named by a hash, since a socket path past ~100 bytes cannot be bound.
     sock = os.environ.get("TASK_SOCKET") or "gh-task-" + hashlib.sha256(name.encode()).hexdigest()[:12]
@@ -306,10 +317,10 @@ def main(argv):
     }
 
     # Panes stay after their command exits (remain-on-exit, below), so a finished job's session is cleared here
-    dead = subprocess.run(tmux + ["display-message", "-p", "-t", "=" + name + ":", "#{pane_dead}"], capture_output=True, text=True)
+    dead = run(tmux + ["display-message", "-p", "-t", "=" + name + ":", "#{pane_dead}"])
     if dead.returncode == 0 and dead.stdout.strip() == "1":
-        subprocess.run(tmux + ["kill-session", "-t", "=" + name], capture_output=True)
-    if subprocess.run(tmux + ["has-session", "-t", "=" + name], capture_output=True).returncode == 0:
+        run(tmux + ["kill-session", "-t", "=" + name])
+    if run(tmux + ["has-session", "-t", "=" + name]).returncode == 0:
         refuse("already_running", "a session for this item is still open. Watch it: " + result["attach"] + ". Close it: " + result["close"])
 
     # The check and the saved copy come from one read, so the job acts on exactly the text that was checked.
@@ -353,23 +364,26 @@ def main(argv):
     env = {k: v for k, v in os.environ.items() if k in keep or k.startswith(prefixes)}
     # cwd, not -c: tmux expands "#" formats in -c, so a path like x##y would start the job in x#y
     # remain-on-exit keeps a pane whose claude exits, so its last output can be read back below.
-    r = subprocess.run(tmux + ["new-session", "-d", "-s", name, "-e", "CLAUDE_FLAGS=" + FLAGS,
-                               "claude " + FLAGS + " " + shlex.quote(prompt), ";", "set-option", "-g", "remain-on-exit", "on"],
-                       cwd=worktree, env=env, capture_output=True, text=True)
+    r = run(tmux + ["new-session", "-d", "-s", name, "-e", "CLAUDE_FLAGS=" + FLAGS,
+                    "claude " + FLAGS + " " + shlex.quote(prompt), ";", "set-option", "-g", "remain-on-exit", "on"],
+            cwd=worktree, env=env)
     if r.returncode != 0:
         refuse("launch_failed", (r.stderr or r.stdout).strip() or "tmux refused to start the session")
     # Watch the first seconds: a claude that is not signed in, or refuses a flag, exits within them.
     # ponytail: a claude that waits at a prompt still reads as started; only a later look at the session tells.
     for _ in range(10):
         time.sleep(0.5)
-        d = subprocess.run(tmux + ["display-message", "-p", "-t", "=" + name + ":", "#{pane_dead}"], capture_output=True, text=True)
+        d = run(tmux + ["display-message", "-p", "-t", "=" + name + ":", "#{pane_dead}"])
         if d.returncode != 0 or d.stdout.strip() == "1":
-            said = subprocess.run(tmux + ["capture-pane", "-p", "-S", "-", "-t", "=" + name + ":"], capture_output=True, text=True).stdout
-            subprocess.run(tmux + ["kill-session", "-t", "=" + name], capture_output=True)
+            said = run(tmux + ["capture-pane", "-p", "-S", "-", "-t", "=" + name + ":"]).stdout
+            run(tmux + ["kill-session", "-t", "=" + name])
             tail = " / ".join(line.strip() for line in said.splitlines() if line.strip())[-500:]
             refuse("launch_failed", "claude exited in its first seconds in " + worktree + (": " + tail if tail else ""))
     finish(result, 0)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except Exception as err:  # anything unforeseen is still one JSON line the pane can show
+        refuse("internal_error", type(err).__name__ + ": " + str(err))

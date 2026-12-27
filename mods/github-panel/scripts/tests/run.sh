@@ -130,6 +130,15 @@ run --dry-run acme/sandbox issue 28
 [ "$RC" = 0 ] && [ "$(field ok)" = True ] && ok "an author with write access takes one press, whatever the association" || bad "write access"
 item acme/sandbox issues 29 COLLABORATOR ghosted; rm "$FAKE_GH/repos_acme_sandbox_collaborators_ghosted_permission.json"
 run --dry-run acme/sandbox issue 29;   expect "an access lookup that fails is outside (fail closed)" 0 outside_voice
+# A hung gh is cut off; a crash is still one JSON line; two repos whose names fold alike get different sessions
+OUT=$(FAKE_GH_SLEEP=5 TASK_TIMEOUT=1 "$LAUNCH" --dry-run acme/sandbox issue 12 2>&1); RC=$?
+expect "a gh that hangs is refused with timeout" 0 timeout
+fixture repos/acme/sandbox/issues/33 'not json'
+run --dry-run acme/sandbox issue 33;   expect "an unexpected crash is internal_error, still one JSON line" 0 internal_error
+clone "$WORK/home/Projects/xy1" git@github.com:acme-x/y.git; item acme-x/y issues 1 OWNER octocat
+clone "$WORK/home/Projects/xy2" git@github.com:acme/x-y.git; item acme/x-y issues 1 OWNER octocat
+run --dry-run acme-x/y issue 1; S1=$(field session); run --dry-run acme/x-y issue 1
+[ -n "$S1" ] && [ "$S1" != "$(field session)" ] && ok "acme-x/y and acme/x-y get different sessions" || bad "session names: $S1"
 item acme/sandbox issues 22 OWNER octocat; rm "$FAKE_GH/repos_acme_sandbox_issues_22_comments.json"
 run --dry-run acme/sandbox issue 22;   expect "comments that cannot be read are refused (fail closed)" 0 unreadable
 
@@ -192,7 +201,7 @@ item acme/sandbox issues 30 OWNER octocat
 OUT=$(TASK_SOCKET=gh-fail FAKE_FAIL=1 TASK_KEEP_ENV="FAKE_OUT:FAKE_SLEEP:FAKE_FAIL" "$LAUNCH" acme/sandbox issue 30 2>&1); RC=$?
 expect "a claude that exits in its first seconds is launch_failed" 0 launch_failed
 grep -q 'not logged in' <<<"$(field detail)" && ok "the failure carries claude's last output" || bad "failure output"
-tmux -L gh-fail has-session -t '=task-acme-sandbox-issue-30' 2>/dev/null && bad "dead session left behind" || ok "the dead session is cleaned up"
+tmux -L gh-fail ls 2>/dev/null | grep -q issue-30 && bad "dead session left behind" || ok "the dead session is cleaned up"
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
