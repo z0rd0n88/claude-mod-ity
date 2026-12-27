@@ -145,6 +145,8 @@ run --dry-run acme/sandbox issue 22;   expect "comments that cannot be read are 
 # The launch itself, from a shell that exits right away: the session has to outlive its caller.
 # The clone is on its own branch with work in progress; the job must not touch either.
 upstream acme/Sandbox; upstream acme/hashy
+# the gh user can push to both (the launcher trusts a fresh worktree only of a repository that is theirs)
+fixture repos/acme/sandbox '{"permissions":{"admin":true,"push":true}}'; fixture repos/acme/hashy '{"permissions":{"push":true}}'
 git -C "$WORK/home/Projects/sandbox" checkout -q -b mine; echo wip > "$WORK/home/Projects/sandbox/notes.txt"
 printf '#!/bin/sh\necho "PLANT=${SECRET_PLANT-unset}" > "%s"\n' "$WORK/hook.out" > "$WORK/home/Projects/sandbox/.git/hooks/post-checkout"; chmod +x "$WORK/home/Projects/sandbox/.git/hooks/post-checkout"
 OUT=$(bash -c '"$0" acme/sandbox issue 12' "$LAUNCH" 2>&1); RC=$?
@@ -190,8 +192,12 @@ clone "$WORK/home/Projects/x##y" git@github.com:acme/hashy.git; mkdir -p "$WORK/
 item acme/hashy issues 5 OWNER octocat; rm -f "$FAKE_OUT"
 run acme/hashy issue 5; sleep 1
 [ "$(field ok)" = True ] && [ "$(sed -n 1p "$FAKE_OUT" 2>/dev/null)" = "$(field worktree)" ] && ok "a '#' in the checkout path does not move the job" || bad "hash path: $(sed -n 1p "$FAKE_OUT" 2>/dev/null)"
-clone "$WORK/home/Projects/gone" git@github.com:acme/gone.git; item acme/gone issues 1 OWNER octocat
+clone "$WORK/home/Projects/gone" git@github.com:acme/gone.git; item acme/gone issues 1 OWNER octocat; fixture repos/acme/gone '{"permissions":{"push":true}}'
 run acme/gone issue 1;                 expect "an origin that cannot be fetched is launch_failed" 0 launch_failed
+clone "$WORK/home/Projects/theirs" git@github.com:acme/theirs.git; upstream acme/theirs; item acme/theirs issues 1 OWNER octocat
+fixture repos/acme/theirs '{"permissions":{"push":false,"pull":true}}'
+run acme/theirs issue 1;               expect "a repository the gh user cannot push to is refused" 0 not_writable
+[ ! -e "$XDG_CACHE_HOME/gh-task-launch/worktrees" ] || ! ls "$XDG_CACHE_HOME/gh-task-launch/worktrees" | grep -q acme-theirs && ok "and no worktree was made for it" || bad "worktree for a repo that is not theirs"
 # Each job gets its own tmux server, so each starts with the environment of its own press
 item acme/sandbox issues 31 OWNER octocat; item acme/sandbox issues 32 OWNER octocat
 OUT=$(FAKE_OUT="$WORK/a.out" ONLY_A=a TASK_KEEP_ENV="FAKE_OUT:FAKE_SLEEP:ONLY_A" "$LAUNCH" acme/sandbox issue 31 2>&1)

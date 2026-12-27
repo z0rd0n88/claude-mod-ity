@@ -22,7 +22,7 @@ Output:  one JSON line. {"ok": true, "checkout", "worktree", "session", "attach"
          {"ok": false, "reason", "detail"}, with "names", "digest" and "outside" on outside_voice. Exit 0
          whenever that line was printed; read "ok".
 Reasons: bad_args · missing_tool · no_checkout · ambiguous_checkout · already_running ·
-         unreadable · wrong_kind · outside_voice · fork_head · launch_failed · timeout · internal_error
+         unreadable · wrong_kind · outside_voice · fork_head · not_writable · launch_failed · timeout · internal_error
 Env:     TASK_ROOTS   colon-separated dirs searched for checkouts, 3 levels deep (default: ~/projects)
          TASK_SOCKET  tmux server name (default: gh-task-<hash of the session name>, one server per job)
          TASK_PINS    pin file (default: ~/.config/gh-task-launch/checkouts.tsv)
@@ -251,6 +251,17 @@ def can_write(repo, login):
         return False
 
 
+def yours(repo):
+    """True when the gh user can push to repo. Only then is its default branch, with the .claude settings, hooks and
+    MCP config in it, the owner's own, so the trust prompt for a fresh worktree of it may be answered for them."""
+    r = run(["gh", "api", "repos/" + repo])
+    try:
+        p = (json.loads(r.stdout).get("permissions") or {}) if r.returncode == 0 else {}
+    except ValueError:
+        p = {}
+    return bool(p.get("admin") or p.get("maintain") or p.get("push"))
+
+
 def fresh_worktree(path, dest, env):
     """A detached worktree of origin's default branch, freshly fetched, for the job alone: the clone's own branch and
     files are never touched, and two jobs in one repo can run side by side."""
@@ -371,6 +382,9 @@ def main(argv):
     keep |= {k for use, names in PROVIDER_ENV.items() if switched_on(use) for k in names}
     prefixes = ENV_KEEP_PREFIXES + tuple(p for use, ps in PROVIDER_PREFIXES.items() if switched_on(use) for p in ps)
     env = {k: v for k, v in os.environ.items() if k in keep or k.startswith(prefixes)}
+    if not yours(repo):
+        refuse("not_writable", "you cannot push to " + repo + ". Task runs a job on its default branch and trusts the"
+               " .claude settings and hooks there, so it runs only on repositories you can push to.")
     fresh_worktree(path, worktree, env)
     result["worktree"] = worktree
 
