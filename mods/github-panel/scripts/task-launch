@@ -379,22 +379,42 @@ def main(argv):
         refuse("launch_failed", detail)
     # cwd, not -c: tmux expands "#" formats in -c, so a path like x##y would start the job in x#y
     # remain-on-exit keeps a pane whose claude exits, so its last output can be read back below.
-    r = run(tmux + ["new-session", "-d", "-s", name, "-e", "CLAUDE_FLAGS=" + FLAGS,
+    # wide, so the trust prompt shows the whole worktree path
+    r = run(tmux + ["new-session", "-d", "-x", "250", "-y", "50", "-s", name, "-e", "CLAUDE_FLAGS=" + FLAGS,
                     "claude " + FLAGS + " " + shlex.quote(prompt), ";", "set-option", "-g", "remain-on-exit", "on"],
             cwd=worktree, env=env)
     if r.returncode != 0:
         failed((r.stderr or r.stdout).strip() or "tmux refused to start the session")
-    # Watch the first seconds: a claude that is not signed in, or refuses a flag, exits within them.
-    # ponytail: a claude that waits at a prompt still reads as started; only a later look at the session tells.
-    for _ in range(10):
+    # Watch the first seconds: a claude that is not signed in, or refuses a flag, exits within them, and one in a
+    # folder it was never told to trust stops at the trust prompt. The worktree is new, so that prompt is expected: it
+    # is answered yes only when it names this worktree, the owner's own repo at origin's default branch.
+    # ponytail: a claude that waits at any other prompt still reads as started; only a later look at the session tells.
+    def last_words():
+        said = run(tmux + ["capture-pane", "-p", "-S", "-", "-t", "=" + name + ":"]).stdout
+        run(tmux + ["kill-session", "-t", "=" + name])
+        return " / ".join(line.strip() for line in said.splitlines() if line.strip())[-500:]
+
+    answered, quiet = False, 0
+    for _ in range(30):
         time.sleep(0.5)
         d = run(tmux + ["display-message", "-p", "-t", "=" + name + ":", "#{pane_dead}"])
         if d.returncode != 0 or d.stdout.strip() == "1":
-            said = run(tmux + ["capture-pane", "-p", "-S", "-", "-t", "=" + name + ":"]).stdout
-            run(tmux + ["kill-session", "-t", "=" + name])
-            tail = " / ".join(line.strip() for line in said.splitlines() if line.strip())[-500:]
+            tail = last_words()
             failed("claude exited in its first seconds in " + worktree + (": " + tail if tail else ""))
-    finish(result, 0)
+        screen = run(tmux + ["capture-pane", "-p", "-J", "-t", "=" + name + ":"]).stdout
+        if "Trust this" not in screen:
+            quiet += 1
+            if quiet >= 10:  # five seconds with no prompt showing
+                finish(result, 0)
+            continue
+        quiet = 0
+        # the path may wrap: compared with all whitespace removed
+        if worktree.replace(" ", "") not in "".join(screen.split()):
+            failed("claude stopped at a trust prompt that does not name " + worktree + ": " + last_words())
+        if not answered:
+            run(tmux + ["send-keys", "-t", "=" + name + ":", "Down", "Enter"])  # "Yes, I trust ..." is second
+            answered = True
+    failed("claude is still at its trust prompt in " + worktree + ": " + last_words())
 
 
 if __name__ == "__main__":

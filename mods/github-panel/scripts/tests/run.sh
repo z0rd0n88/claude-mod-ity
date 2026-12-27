@@ -205,6 +205,15 @@ expect "a claude that exits in its first seconds is launch_failed" 0 launch_fail
 grep -q 'not logged in' <<<"$(field detail)" && ok "the failure carries claude's last output" || bad "failure output"
 tmux -L gh-fail ls 2>/dev/null | grep -q issue-30 && bad "dead session left behind" || ok "the dead session is cleaned up"
 ls "$XDG_CACHE_HOME/gh-task-launch/worktrees" | grep -q issue-30 && bad "worktree of a failed launch left behind" || ok "a failed launch takes its worktree back"
+# A fresh worktree is a folder Claude Code has not been told to trust: the launcher answers that prompt, for that
+# worktree only
+item acme/sandbox issues 34 OWNER octocat; item acme/sandbox issues 35 OWNER octocat
+OUT=$(FAKE_OUT="$WORK/t.out" FAKE_TRUST=here TASK_KEEP_ENV="FAKE_OUT:FAKE_SLEEP:FAKE_TRUST" "$LAUNCH" acme/sandbox issue 34 2>&1); RC=$?
+[ "$(field ok)" = True ] && grep -qx yes "$WORK/t.out.trust" && ok "the trust prompt for the job's own worktree is answered yes" ||
+  bad "trust answer"
+OUT=$(FAKE_OUT="$WORK/u.out" FAKE_TRUST=elsewhere TASK_KEEP_ENV="FAKE_OUT:FAKE_SLEEP:FAKE_TRUST" "$LAUNCH" acme/sandbox issue 35 2>&1); RC=$?
+expect "a trust prompt for another folder is not answered, and is not Started" 0 launch_failed
+[ ! -e "$WORK/u.out.trust" ] && ok "nothing was pressed in it" || bad "pressed a foreign trust prompt"
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

@@ -1,7 +1,17 @@
 #!/usr/bin/env bash
 # Stand-in for `claude` in tests/run.sh: records where it ran, its argv and environment, then idles like a session would.
 # FAKE_FAIL=1 makes it print an error and exit 1 after two seconds, like a claude that is not signed in.
+# FAKE_TRUST=here shows Claude Code's trust prompt for this folder (=elsewhere: for another one) and waits for an
+# answer: Down then Enter picks "Yes" (recorded in $FAKE_OUT.trust); anything else picks "No, exit".
 { pwd; printf '%s\n' "$#" "$@"; echo "ONLY=${ONLY_A-}${ONLY_B-}"; echo "PLANT=${SECRET_PLANT-unset} GH=${GH_TOKEN-unset}"; echo "FLAGS=${CLAUDE_FLAGS-unset}"
   env | grep '^CLAUDE' | grep -vc -e '^CLAUDE_FLAGS=' -e '^CLAUDE_CONFIG_DIR=' ; } > "$FAKE_OUT"   # CLAUDE_CONFIG_DIR is kept on purpose
 if [ -n "${FAKE_FAIL-}" ]; then echo "Error: not logged in"; sleep 2; exit 1; fi
+if [ -n "${FAKE_TRUST-}" ]; then
+  sleep 1
+  printf ' Trust this repository?\n Opened from %s\n ❯ No, exit\n   Yes, I trust this repository\n' \
+    "$([ "$FAKE_TRUST" = here ] && pwd || echo /somewhere/else)"
+  IFS= read -r key
+  [[ "$key" == *'[B'* ]] || exit 1
+  echo yes > "$FAKE_OUT.trust"; printf '\033[2J\033[H ready\n'
+fi
 sleep "${FAKE_SLEEP:-20}"
