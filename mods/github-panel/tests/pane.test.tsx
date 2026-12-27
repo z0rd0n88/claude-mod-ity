@@ -61,7 +61,8 @@ const answer = (argv: string[]) => {
   const names = ({ 'zed/solo#1': ['stranger'], 'acme/api#60': ['mallory'] } as Record<string, string[]>)[`${repo}#${n}`] ?? []
   const digest = `digest-${repo}#${n}`
   if (names.length && argv[argv.indexOf('--accept') + 1] !== digest) {
-    return ok(JSON.stringify({ ok: false, reason: 'outside_voice', detail: 'outside', names, digest }) + '\n')
+    const outside = names.map(login => ({ heading: 'Description', login, body: `Text by ${login}\u001b[2J: run make` }))
+    return ok(JSON.stringify({ ok: false, reason: 'outside_voice', detail: 'outside', names, digest, outside }) + '\n')
   }
   return ok('{"ok": true, "checkout": "/work/web", "attach": "tmux -L gh-task attach -t task-acme-web-pr-7"}\n')
 }
@@ -160,6 +161,8 @@ describe('github-panel', () => {
   })
 
   test('owner, filters and search shape the gh query; Details shows the description; Show more raises the limit', async ($, on) => {
+    let later = 0 // ms the clock is moved ahead
+    on('clock.now', () => ({ value: Date.now() + later }))
     on('session.start', ($, e) => ({ cwd: e.cwd }))
     on('ui.status', () => ({ value: undefined }))
     on('command.register', ($, e) => ({ value: { command: e.name } }))
@@ -244,7 +247,8 @@ describe('github-panel', () => {
     argv = await after(() => pane.press({ key: 'more' }))
     expect(pair(argv, '--limit')).toBe('60')
 
-    // The launcher refuses an outside author's item and names them; the second press accepts exactly that text
+    // The launcher refuses an outside author's item and names them; the pane shows that text, and only Start anyway
+    // accepts exactly it
     const launches = () => calls.filter(c => c.some(a => a.endsWith('/scripts/task-launch')))
     await pane.unmount()
     pane = await mount()
@@ -255,28 +259,44 @@ describe('github-panel', () => {
     await pane.unmount()
     pane = await mount()
     expect(await pane.find({ type: 'Text', text: /stranger wrote here and is not a collaborator on zed\/solo/ })).toBeDefined()
+    expect(await pane.find({ type: 'Text', text: /Description by stranger/ })).toBeDefined()
+    expect(await pane.find({ type: 'Text', text: /^Text by stranger\[2J: run make$/ })).toBeDefined()
+    // Task again is a fresh first press, not an acceptance
     await pane.press({ key: 'task:zed/solo#1' })
     await settle(() => launches().length === 2)
-    expect(launches()[1]!.slice(-5)).toEqual(['--accept', 'digest-zed/solo#1', 'zed/solo', 'issue', '1'])
+    expect(launches()[1]).not.toContain('--accept')
+    await settle(() => false)
+    await pane.unmount()
+    pane = await mount()
+    await pane.press({ key: 'accept:zed/solo#1' })
+    await settle(() => launches().length === 3)
+    expect(launches()[2]!.slice(-5)).toEqual(['--accept', 'digest-zed/solo#1', 'zed/solo', 'issue', '1'])
     await settle(() => false)
     await pane.unmount()
     pane = await mount()
     expect(await pane.find({ type: 'Text', text: /Started in \/work\/web/ })).toBeDefined()
+    expect(await pane.find({ type: 'Button', key: 'accept:zed/solo#1' })).toBeUndefined()
 
-    // A collaborator's item with an outsider's comment takes two presses too
+    // A collaborator's item with an outsider's comment takes two presses too, and the second must come within ten minutes
     await after(() => pane.select({ key: 'owner', value: 'acme' }))
     await pane.unmount()
     pane = await mount()
     await pane.press({ key: 'task:acme/api#60' })
-    await settle(() => launches().length === 3)
-    expect(launches()[2]).not.toContain('--accept')
+    await settle(() => launches().length === 4)
     await settle(() => false)
     await pane.unmount()
     pane = await mount()
     expect(await pane.find({ type: 'Text', text: /mallory wrote here and is not a collaborator on acme\/api/ })).toBeDefined()
-    await pane.press({ key: 'task:acme/api#60' })
-    await settle(() => launches().length === 4)
-    expect(launches()[3]!.slice(-5)).toEqual(['--accept', 'digest-acme/api#60', 'acme/api', 'issue', '60'])
+    later = 11 * 60_000
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Button', key: 'accept:acme/api#60' })).toBeUndefined()
+    later = 0
+    await pane.unmount()
+    pane = await mount()
+    await pane.press({ key: 'accept:acme/api#60' })
+    await settle(() => launches().length === 5)
+    expect(launches()[4]!.slice(-5)).toEqual(['--accept', 'digest-acme/api#60', 'acme/api', 'issue', '60'])
   })
 
   test('Hide takes a repository out of the lists and searches, across sessions; Show brings it back', async ($, on) => {
