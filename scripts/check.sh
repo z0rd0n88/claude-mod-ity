@@ -11,6 +11,8 @@ for mod in mods/*/ themes/*/; do
   if [ "$mod" = "mods/mod-divider/" ]; then echo "skipped: see issue #10"; continue; fi
   claude plugin validate "$mod" || rc=1
   claude plugin test "$mod" || rc=1
+  # a mod's bundled scripts carry their own tests (github-panel's Task launcher needs tmux and git)
+  if [ -f "$mod/scripts/tests/run.sh" ]; then bash "$mod/scripts/tests/run.sh" || rc=1; fi
   if [ ! -f "$mod/tsconfig.json" ]; then
     echo "missing ${mod}tsconfig.json: commit one that extends ./.claude-plugin/types/tsconfig.json"; rc=1
   elif [ -d "$mod/.claude-plugin/types" ]; then
