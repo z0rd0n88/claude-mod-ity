@@ -81,6 +81,13 @@ clone "$WORK/home/Projects/ssh" ssh://git@github.com:22/acme/viassh.git; item ac
 run --dry-run acme/viassh issue 1
 [ "$RC" = 0 ] && [ "$(field ok)" = True ] && ok "an ssh:// remote with a port is a clone" || bad "ssh remote"
 [ ! -e "$FAKE_OUT" ] && ok "a dry run starts nothing" || bad "a dry run starts nothing"
+# With TASK_ROOTS unset, only ~/projects is searched
+clone "$WORK/home2/projects/deep/onlyhere" git@github.com:acme/onlyhere.git; item acme/onlyhere issues 1 OWNER octocat
+clone "$WORK/home2/elsewhere" git@github.com:acme/elsewhere.git; item acme/elsewhere issues 1 OWNER octocat
+OUT=$(env -u TASK_ROOTS HOME="$WORK/home2" "$LAUNCH" --dry-run acme/onlyhere issue 1 2>&1); RC=$?
+[ "$(field checkout)" = "$WORK/home2/projects/deep/onlyhere" ] && ok "by default a clone under ~/projects is found" || bad "default root"
+OUT=$(env -u TASK_ROOTS HOME="$WORK/home2" "$LAUNCH" --dry-run acme/elsewhere issue 1 2>&1); RC=$?
+expect "by default a clone outside ~/projects is not" 0 no_checkout
 
 # The trust check: text from anyone outside the repository needs --accept with the digest of exactly that text.
 names() { python3 -c 'import json,sys; print(",".join(json.loads(sys.argv[1]).get("names", [])))' "$OUT" 2>/dev/null; }

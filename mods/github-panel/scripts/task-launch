@@ -23,7 +23,7 @@ Output:  one JSON line. {"ok": true, "checkout", "worktree", "session", "attach"
          whenever that line was printed; read "ok".
 Reasons: bad_args · missing_tool · no_checkout · ambiguous_checkout · already_running ·
          unreadable · wrong_kind · outside_voice · fork_head · launch_failed
-Env:     TASK_ROOTS   colon-separated dirs searched for checkouts, 3 levels deep (default: $HOME)
+Env:     TASK_ROOTS   colon-separated dirs searched for checkouts, 3 levels deep (default: ~/projects)
          TASK_SOCKET  tmux server name (default: gh-task)
          TASK_PINS    pin file (default: ~/.config/gh-task-launch/checkouts.tsv)
          TASK_KEEP_ENV  colon-separated extra variable names passed to the job (the rest are dropped)
@@ -259,7 +259,7 @@ def main(argv):
         if not shutil.which(tool):
             refuse("missing_tool", tool + " is not on PATH")
 
-    roots = [r for r in os.environ.get("TASK_ROOTS", os.path.expanduser("~")).split(":") if r]
+    roots = [r for r in os.environ.get("TASK_ROOTS", os.path.expanduser("~/projects")).split(":") if r]
     pins = os.environ.get("TASK_PINS", os.path.expanduser("~/.config/gh-task-launch/checkouts.tsv"))
     paths = find_checkout(repo, roots, pins)
     if not paths:
