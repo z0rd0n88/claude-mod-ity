@@ -243,7 +243,7 @@ async function launch($: EngineInterface, item: Item, kind: Kind, accepting = fa
       { timeoutMs: 120_000 },
     )
     type Answer = {
-      ok: boolean; checkout?: string; attach?: string; reason?: string; detail?: string; names?: string[]; digest?: string
+      ok: boolean; checkout?: string; worktree?: string; attach?: string; reason?: string; detail?: string; names?: string[]; digest?: string
       outside?: { heading?: unknown; login?: unknown; body?: unknown }[]
     }
     const line = ran.stdout.trim().split('\n').pop() ?? ''
@@ -258,7 +258,7 @@ async function launch($: EngineInterface, item: Item, kind: Kind, accepting = fa
       await update($, nav, n => ({ ...n, confirm: { id, digest, at, outside } }))
       return void (await say(`Not started: ${names.join(', ')} wrote here and ${names.length > 1 ? 'are not collaborators' : 'is not a collaborator'} on ${item.repo}. The job would act on that text unattended. Read it below; Start anyway runs on exactly that text.`))
     }
-    await say(a.ok ? `Started in ${a.checkout}. Watch: ${a.attach}` : `Not started (${a.reason}): ${a.detail}`)
+    await say(a.ok ? `Started in ${a.worktree ?? a.checkout}. Watch: ${a.attach}`: `Not started (${a.reason}): ${a.detail}`)
   } catch (err) {
     await say(`Launcher failed: ${err instanceof Error ? err.message : String(err)}`)
   }

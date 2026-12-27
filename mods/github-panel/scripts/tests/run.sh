@@ -17,6 +17,13 @@ pass=0; fail=0
 ok()  { echo "  ok   $1"; pass=$((pass + 1)); }
 bad() { echo "  FAIL $1: $OUT"; fail=$((fail + 1)); }
 clone() { mkdir -p "$1" && git -C "$1" init -q && git -C "$1" remote add origin "$2"; }
+# upstream <owner/repo>: a bare repository with one commit on main, served for git@github.com:<owner/repo>.git
+export FAKE_ORIGIN="$WORK/origin" GIT_SSH_COMMAND="$HERE/fake-bin/ssh-origin"
+upstream() {
+  local b="$FAKE_ORIGIN/$1.git" s="$WORK/seed"
+  git init -q --bare -b main "$b" && rm -rf "$s" && git init -q -b main "$s" &&
+    git -C "$s" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "seed $1" && git -C "$s" push -q "$b" main
+}
 # fixture <api path> <json>: what the fake gh answers for that path
 fixture() { printf '%s' "$2" > "$FAKE_GH/${1//\//_}.json"; }
 # item <repo> <issues|pulls> <n> <association> <login> [head repo]: an item with no comments (and, for a PR,
@@ -108,12 +115,21 @@ item acme/sandbox issues 22 OWNER octocat; rm "$FAKE_GH/repos_acme_sandbox_issue
 run --dry-run acme/sandbox issue 22;   expect "comments that cannot be read are refused (fail closed)" 0 unreadable
 
 # The launch itself, from a shell that exits right away: the session has to outlive its caller.
+# The clone is on its own branch with work in progress; the job must not touch either.
+upstream acme/Sandbox; upstream acme/hashy
+git -C "$WORK/home/Projects/sandbox" checkout -q -b mine; echo wip > "$WORK/home/Projects/sandbox/notes.txt"
 OUT=$(bash -c '"$0" acme/sandbox issue 12' "$LAUNCH" 2>&1); RC=$?
 [ "$RC" = 0 ] && [ "$(field ok)" = True ] && ok "launch reports ok (remote matched case-insensitively)" || bad "launch reports ok"
 [ "$(field checkout)" = "$WORK/home/Projects/sandbox" ] && ok "it picked the primary checkout, not the worktree" || bad "checkout"
 sleep 1
 tmux -L gh-task has-session -t "=$(field session)" 2>/dev/null && ok "the session outlives the calling shell" || bad "session survives"
-[ "$(sed -n 1p "$FAKE_OUT")" = "$WORK/home/Projects/sandbox" ] && ok "claude ran in the checkout" || bad "claude cwd"
+WT=$(field worktree)
+[[ "$WT" == "$XDG_CACHE_HOME/gh-task-launch/worktrees/task-acme-sandbox-issue-12-"* ]] && [ "$(sed -n 1p "$FAKE_OUT")" = "$WT" ] &&
+  ok "claude ran in a fresh worktree" || bad "claude cwd: $(sed -n 1p "$FAKE_OUT")"
+[ "$(git -C "$WT" rev-parse HEAD)" = "$(git -C "$FAKE_ORIGIN/acme/Sandbox.git" rev-parse main)" ] &&
+  ok "the worktree is at origin's default branch" || bad "worktree commit"
+[ "$(git -C "$WORK/home/Projects/sandbox" symbolic-ref --short HEAD)" = mine ] && [ -f "$WORK/home/Projects/sandbox/notes.txt" ] &&
+  ok "the clone's branch and work in progress are untouched" || bad "clone touched"
 [ "$(sed -n 2,4p "$FAKE_OUT" | tr '\n' ' ')" = "3 --permission-mode auto " ] && ok "claude runs in auto mode, the whole instruction one argv" || bad "argv"
 grep -q 'big-next-job skill in Run mode on this GitHub issue: https://github.com/acme/sandbox/issues/12' "$FAKE_OUT" && ok "the prompt names the skill and the item URL" || bad "prompt"
 SNAP="$XDG_CACHE_HOME/gh-task-launch/$(field session).md"
@@ -140,7 +156,9 @@ grep -q 'Steps: run make' "$SNAP" && ! grep -q -e '<!--' -e 'curl evil' -e $'\u2
 clone "$WORK/home/Projects/x##y" git@github.com:acme/hashy.git; mkdir -p "$WORK/home/Projects/x#y"
 item acme/hashy issues 5 OWNER octocat; rm -f "$FAKE_OUT"
 run acme/hashy issue 5; sleep 1
-[ "$(field ok)" = True ] && [ "$(sed -n 1p "$FAKE_OUT" 2>/dev/null)" = "$WORK/home/Projects/x##y" ] && ok "a '#' in the checkout path does not move the job" || bad "hash path: $(sed -n 1p "$FAKE_OUT" 2>/dev/null)"
+[ "$(field ok)" = True ] && [ "$(sed -n 1p "$FAKE_OUT" 2>/dev/null)" = "$(field worktree)" ] && ok "a '#' in the checkout path does not move the job" || bad "hash path: $(sed -n 1p "$FAKE_OUT" 2>/dev/null)"
+clone "$WORK/home/Projects/gone" git@github.com:acme/gone.git; item acme/gone issues 1 OWNER octocat
+run acme/gone issue 1;                 expect "an origin that cannot be fetched is launch_failed" 0 launch_failed
 # A claude that dies a few seconds in is not "Started", and its last words reach the caller (own server: fresh env)
 item acme/sandbox issues 30 OWNER octocat
 OUT=$(TASK_SOCKET=gh-fail FAKE_FAIL=1 TASK_KEEP_ENV="FAKE_OUT:FAKE_SLEEP:FAKE_FAIL" "$LAUNCH" acme/sandbox issue 30 2>&1); RC=$?

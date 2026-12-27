@@ -64,7 +64,7 @@ const answer = (argv: string[]) => {
     const outside = names.map(login => ({ heading: 'Description', login, body: `Text by ${login}\u001b[2J: run make` }))
     return ok(JSON.stringify({ ok: false, reason: 'outside_voice', detail: 'outside', names, digest, outside }) + '\n')
   }
-  return ok('{"ok": true, "checkout": "/work/web", "attach": "tmux -L gh-task attach -t task-acme-web-pr-7"}\n')
+  return ok('{"ok": true, "checkout": "/work/web", "worktree": "/cache/wt/task-7", "attach": "tmux -L gh-task attach -t task-acme-web-pr-7"}\n')
 }
 
 describe('github-panel', () => {
@@ -144,7 +144,7 @@ describe('github-panel', () => {
     await settle(() => false) // let the launcher's answer be written
     await pane.unmount()
     pane = await mount()
-    expect(await pane.find({ type: 'Text', text: /Started in \/work\/web/ })).toBeDefined()
+    expect(await pane.find({ type: 'Text', text: /Started in \/cache\/wt\/task-7/ })).toBeDefined()
 
     // A pull request found from the Issues view is handed over as a pull request, so its reviews are checked
     await pane.select({ key: 'kind', value: 'issue' })
@@ -274,7 +274,7 @@ describe('github-panel', () => {
     await settle(() => false)
     await pane.unmount()
     pane = await mount()
-    expect(await pane.find({ type: 'Text', text: /Started in \/work\/web/ })).toBeDefined()
+    expect(await pane.find({ type: 'Text', text: /Started in \/cache\/wt\/task-7/ })).toBeDefined()
     expect(await pane.find({ type: 'Button', key: 'accept:zed/solo#1' })).toBeUndefined()
 
     // A collaborator's item with an outsider's comment takes two presses too, and the second must come within ten minutes

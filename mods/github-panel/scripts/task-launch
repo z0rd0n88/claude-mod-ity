@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """task-launch: hand one GitHub issue or pull request to the big-next-job skill, unattended.
 
-Starts a Claude Code session in the repo's local checkout the way big-next-job's run-job starts
+Starts a Claude Code session in a fresh detached worktree of the repo's local checkout, at origin's
+default branch just fetched (under ~/.cache/gh-task-launch/worktrees; the clone itself is never
+touched), the way big-next-job's run-job starts
 its children: the whole instruction as one argv, tmux as the terminal, a private tmux server with
 CLAUDE* scrubbed from its environment. That session scopes the item, writes the brief and launches
 run-job. This script only starts it, and never puts issue text on a command line.
@@ -16,8 +18,8 @@ as another heading, and the job is pinned to the head commit that was checked. T
 run-job's children run in auto permission mode (CLAUDE_FLAGS), so every action they take is classified.
 
 Usage:   task-launch [--dry-run] [--accept digest] <owner/repo> <issue|pr> <number>
-Output:  one JSON line. {"ok": true, "checkout", "session", "attach", "close", "url"} or
-         {"ok": false, "reason", "detail"}, with "names" and "digest" on outside_voice. Exit 0
+Output:  one JSON line. {"ok": true, "checkout", "worktree", "session", "attach", "close", "url"} or
+         {"ok": false, "reason", "detail"}, with "names", "digest" and "outside" on outside_voice. Exit 0
          whenever that line was printed; read "ok".
 Reasons: bad_args · missing_tool · no_checkout · ambiguous_checkout · already_running ·
          unreadable · wrong_kind · outside_voice · fork_head · launch_failed
@@ -205,6 +207,24 @@ def find_checkout(target, roots, pins):
     return [p for p, o in found if o.split("/")[0].lower() == owner and renamed_to(o, want)]
 
 
+def fresh_worktree(path, dest):
+    """A detached worktree of origin's default branch, freshly fetched, for the job alone: the clone's own branch and
+    files are never touched, and two jobs in one repo can run side by side."""
+    git = ["git", "-C", path]
+    r = subprocess.run(git + ["fetch", "--quiet", "origin"], capture_output=True, text=True)
+    if r.returncode != 0:
+        refuse("launch_failed", "could not fetch origin in " + path + ": " + (r.stderr.strip() or "exit " + str(r.returncode)))
+    # asked of origin itself: a local refs/remotes/origin/HEAD is missing after `git remote add`, and can be stale
+    r = subprocess.run(git + ["ls-remote", "--symref", "origin", "HEAD"], capture_output=True, text=True)
+    m = re.search(r"^ref: refs/heads/(\S+)\tHEAD$", r.stdout, re.M)
+    if not m:
+        refuse("launch_failed", "could not read origin's default branch in " + path)
+    r = subprocess.run(git + ["worktree", "add", "--quiet", "--detach", dest, "refs/remotes/origin/" + m.group(1)],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        refuse("launch_failed", "could not add a worktree at " + dest + ": " + r.stderr.strip())
+
+
 def renamed_to(old, want):
     """GitHub answers a renamed repo's old name with its new one."""
     r = subprocess.run(["gh", "api", "repos/" + old, "--jq", ".full_name"], capture_output=True, text=True)
@@ -244,7 +264,10 @@ def main(argv):
     name = re.sub(r"[^a-z0-9_-]", "_", ("task-" + repo.replace("/", "-") + "-" + kind + "-" + number).lower())
     url = "https://github.com/" + repo + ("/pull/" if kind == "pr" else "/issues/") + number
     what = "pull request" if kind == "pr" else "issue"
-    snapshot = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "gh-task-launch", name + ".md")
+    cache = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "gh-task-launch")
+    snapshot = os.path.join(cache, name + ".md")
+    # ponytail: job worktrees are never removed; clear them with the session close (r2-F8) when that lands
+    worktree = os.path.join(cache, "worktrees", name + "-" + time.strftime("%Y%m%d-%H%M%S"))
     tmux = ["tmux", "-f", "/dev/null", "-L", sock]
     result = {
         "ok": True, "checkout": path, "session": name, "url": url,
@@ -276,6 +299,8 @@ def main(argv):
     if dry:
         finish(dict(result, dry_run=True, prompt=prompt), 0)
 
+    fresh_worktree(path, worktree)
+    result["worktree"] = worktree
     os.makedirs(os.path.dirname(snapshot), exist_ok=True)
     with open(snapshot, "w") as f:
         f.write("# Saved text of " + url + "\n\nSaved " + time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -297,7 +322,7 @@ def main(argv):
     # remain-on-exit keeps a pane whose claude exits, so its last output can be read back below.
     r = subprocess.run(tmux + ["new-session", "-d", "-s", name, "-e", "CLAUDE_FLAGS=" + FLAGS,
                                "claude " + FLAGS + " " + shlex.quote(prompt), ";", "set-option", "-g", "remain-on-exit", "on"],
-                       cwd=path, env=env, capture_output=True, text=True)
+                       cwd=worktree, env=env, capture_output=True, text=True)
     if r.returncode != 0:
         refuse("launch_failed", (r.stderr or r.stdout).strip() or "tmux refused to start the session")
     # Watch the first seconds: a claude that is not signed in, or refuses a flag, exits within them.
@@ -309,7 +334,7 @@ def main(argv):
             said = subprocess.run(tmux + ["capture-pane", "-p", "-S", "-", "-t", "=" + name + ":"], capture_output=True, text=True).stdout
             subprocess.run(tmux + ["kill-session", "-t", "=" + name], capture_output=True)
             tail = " / ".join(line.strip() for line in said.splitlines() if line.strip())[-500:]
-            refuse("launch_failed", "claude exited in its first seconds in " + path + (": " + tail if tail else ""))
+            refuse("launch_failed", "claude exited in its first seconds in " + worktree + (": " + tail if tail else ""))
     finish(result, 0)
 
 
