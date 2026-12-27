@@ -142,8 +142,12 @@ def item_text(repo, kind, number):
 
 
 COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.S)
-# Letters and marks that draw as nothing: Hangul fillers and variation selectors
-BLANK = re.compile("[\u115f\u1160\u3164\uffa0\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+# Unicode's Default_Ignorable_Code_Point list (DerivedCoreProperties.txt, Unicode 16), which Python's unicodedata does
+# not expose: the letters and marks in it (Hangul fillers, variation and Mongolian selectors, U+034F) draw as nothing
+# and are not format characters. Plus U+2800, a braille pattern that draws blank.
+BLANK = re.compile("[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f"
+                   "\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8\U0001bca0-\U0001bca3\U0001d173-\U0001d17a"
+                   "\U000e0000-\U000e0fff]")
 
 
 def seen(ch):
