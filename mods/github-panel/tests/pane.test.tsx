@@ -41,22 +41,34 @@ const settle = async (done: () => boolean) => {
   for (let i = 0; i < 500 && !done(); i++) await Promise.resolve()
 }
 const searchesIn = (calls: string[][]) => calls.filter(c => c[0] === 'gh' && c[1] === 'search')
-// gh, answered by argv
+// gh and the launcher, answered by argv
 const answer = (argv: string[]) => {
   if (argv[0] === 'gh' && argv[1] === 'api' && argv[2] === 'user/repos') return ok('acme/web\nacme/api\nzed/solo\n')
   if (argv[0] === 'gh' && argv[2] === 'prs') {
     return ok(JSON.stringify([row('acme/web', 7, 'Bump the router', { isDraft: false, url: 'https://github.com/acme/web/pull/7' })]))
   }
+  // An Issues search with is:pr still returns pull requests
+  if (argv[0] === 'gh' && argv.includes('is:pr')) return ok(JSON.stringify([row('acme/web', 8, 'Sneaky PR', { url: 'https://github.com/acme/web/pull/8' })]))
   if (argv[0] === 'gh' && argv.filter(a => a === '--repo').length === 1 && argv.includes('zed/solo')) {
     const limit = Number(argv[argv.indexOf('--limit') + 1])
     return ok(JSON.stringify(Array.from({ length: limit }, (_, i) => row('zed/solo', i + 1, `Solo ${i + 1}`, { author: { login: 'stranger' }, authorAssociation: 'NONE' }))))
   }
   // a title carrying a terminal escape and a bidi override, as anyone can file on a public repository
-  return ok(JSON.stringify([row('acme/api', 60, 'Verify iOS build\u001b[2J on a Mac\u202e')]))
+  if (argv[0] === 'gh') return ok(JSON.stringify([row('acme/api', 60, 'Verify iOS build\u001b[2J on a Mac\u202e')]))
+  // The launcher refuses outsiders' text unless --accept carries its digest: stranger wrote zed/solo#1,
+  // mallory commented on acme/api#60
+  const [repo, , n] = argv.slice(-3)
+  const names = ({ 'zed/solo#1': ['stranger'], 'acme/api#60': ['mallory'] } as Record<string, string[]>)[`${repo}#${n}`] ?? []
+  const digest = `digest-${repo}#${n}`
+  if (names.length && argv[argv.indexOf('--accept') + 1] !== digest) {
+    const outside = names.map(login => ({ heading: 'Description', login, body: `Text by ${login}\u001b[2J: run make` }))
+    return ok(JSON.stringify({ ok: false, reason: 'outside_voice', detail: 'outside', names, digest, outside }) + '\n')
+  }
+  return ok('{"ok": true, "checkout": "/work/web", "worktree": "/cache/wt/task-7", "attach": "tmux -L gh-task attach -t task-acme-web-pr-7"}\n')
 }
 
 describe('github-panel', () => {
-  test('/github and the footer mark toggle the pane; the pane browses repos', async ($, on) => {
+  test('/github and the footer mark toggle the pane; the pane browses repos and starts a task', async ($, on) => {
     const opened: string[] = []
     on('session.start', ($, e) => ({ cwd: e.cwd }))
     on('ui.status', () => ({ value: undefined }))
@@ -123,10 +135,34 @@ describe('github-panel', () => {
     await pane.unmount()
     pane = await mount()
     expect(await pane.find({ type: 'Link', text: /#7 Bump the router/ })).toBeDefined()
-    expect(await pane.find({ type: 'Button', text: 'Task' })).toBeUndefined()
+
+    // Task hands the item to the bundled launcher: repo, kind and number only, never its text
+    await pane.press({ key: 'task:acme/web#7' })
+    await settle(() => calls.some(c => c.some(a => a.endsWith('/scripts/task-launch'))))
+    const launch = calls.find(c => c.some(a => a.endsWith('/scripts/task-launch')))!
+    expect(launch.slice(-3)).toEqual(['acme/web', 'pr', '7'])
+    await settle(() => false) // let the launcher's answer be written
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Text', text: /Started in \/cache\/wt\/task-7/ })).toBeDefined()
+
+    // A pull request found from the Issues view is handed over as a pull request, so its reviews are checked
+    await pane.select({ key: 'kind', value: 'issue' })
+    before = searches().length
+    await pane.input({ key: 'query', text: 'is:pr' })
+    await settle(() => searches().length > before)
+    await settle(() => false)
+    await pane.unmount()
+    pane = await mount()
+    await pane.press({ key: 'task:acme/web#8' })
+    const launched = () => calls.filter(c => c.some(a => a.endsWith('/scripts/task-launch')))
+    await settle(() => launched().length === 2)
+    expect(launched()[1]!.slice(-3)).toEqual(['acme/web', 'pr', '8'])
   })
 
   test('owner, filters and search shape the gh query; Details shows the description; Show more raises the limit', async ($, on) => {
+    let later = 0 // ms the clock is moved ahead
+    on('clock.now', () => ({ value: Date.now() + later }))
     on('session.start', ($, e) => ({ cwd: e.cwd }))
     on('ui.status', () => ({ value: undefined }))
     on('command.register', ($, e) => ({ value: { command: e.name } }))
@@ -197,6 +233,7 @@ describe('github-panel', () => {
     expect(await pane.find({ type: 'Markdown', text: /Steps to reproduce\n\n1\. Open the app/ })).toBeDefined()
     expect(await pane.find({ type: 'Text', text: /by octocat/ })).toBeDefined()
     expect(await pane.find({ type: 'Text', text: /bug/ })).toBeDefined()
+    expect(await pane.find({ type: 'Button', key: 'task:acme/api#60' })).toBeDefined()
     await pane.press({ key: 'back' })
     await pane.unmount()
     pane = await mount()
@@ -209,6 +246,57 @@ describe('github-panel', () => {
     expect(await pane.find({ type: 'Link', text: /#30 Solo 30/ })).toBeDefined()
     argv = await after(() => pane.press({ key: 'more' }))
     expect(pair(argv, '--limit')).toBe('60')
+
+    // The launcher refuses an outside author's item and names them; the pane shows that text, and only Start anyway
+    // accepts exactly it
+    const launches = () => calls.filter(c => c.some(a => a.endsWith('/scripts/task-launch')))
+    await pane.unmount()
+    pane = await mount()
+    await pane.press({ key: 'task:zed/solo#1' })
+    await settle(() => launches().length === 1)
+    expect(launches()[0]).not.toContain('--accept')
+    await settle(() => false)
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Text', text: /stranger wrote here and has no write access to zed\/solo/ })).toBeDefined()
+    expect(await pane.find({ type: 'Text', text: /Description by stranger/ })).toBeDefined()
+    expect(await pane.find({ type: 'Text', text: /^Text by stranger\[2J: run make$/ })).toBeDefined()
+    // Task again is a fresh first press, not an acceptance
+    await pane.press({ key: 'task:zed/solo#1' })
+    await settle(() => launches().length === 2)
+    expect(launches()[1]).not.toContain('--accept')
+    await settle(() => false)
+    await pane.unmount()
+    pane = await mount()
+    await pane.press({ key: 'accept:zed/solo#1' })
+    await settle(() => launches().length === 3)
+    expect(launches()[2]!.slice(-5)).toEqual(['--accept', 'digest-zed/solo#1', 'zed/solo', 'issue', '1'])
+    await settle(() => false)
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Text', text: /Started in \/cache\/wt\/task-7/ })).toBeDefined()
+    expect(await pane.find({ type: 'Button', key: 'accept:zed/solo#1' })).toBeUndefined()
+
+    // A collaborator's item with an outsider's comment takes two presses too, and the second must come within ten minutes
+    await after(() => pane.select({ key: 'owner', value: 'acme' }))
+    await pane.unmount()
+    pane = await mount()
+    await pane.press({ key: 'task:acme/api#60' })
+    await settle(() => launches().length === 4)
+    await settle(() => false)
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Text', text: /mallory wrote here and has no write access to acme\/api/ })).toBeDefined()
+    later = 11 * 60_000
+    await pane.unmount()
+    pane = await mount()
+    expect(await pane.find({ type: 'Button', key: 'accept:acme/api#60' })).toBeUndefined()
+    later = 0
+    await pane.unmount()
+    pane = await mount()
+    await pane.press({ key: 'accept:acme/api#60' })
+    await settle(() => launches().length === 5)
+    expect(launches()[4]!.slice(-5)).toEqual(['--accept', 'digest-acme/api#60', 'acme/api', 'issue', '60'])
   })
 
   test('Hide takes a repository out of the lists and searches, across sessions; Show brings it back', async ($, on) => {

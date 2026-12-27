@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
-scripts/check.sh                                          # every mod and theme: validate, test, tsc
+scripts/check.sh                                          # every mod and theme: validate, test, tsc, bundled script tests
 claude plugin validate mods/<mod>                         # manifest, hooks, declared state
 claude plugin test mods/<mod>                             # all of one mod's tests
 npx -y -p typescript tsc -p mods/<mod>                    # types; run check.sh once first (below)

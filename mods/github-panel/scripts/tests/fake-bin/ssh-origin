@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Stand-in for ssh in tests/run.sh (GIT_SSH_COMMAND): git@github.com:<owner>/<repo>.git is served from the bare
+# repository $FAKE_ORIGIN/<owner>/<repo>.git. git passes the remote command (git-upload-pack '<path>') last.
+cd "$FAKE_ORIGIN" && exec sh -c "${*: -1}"
