@@ -1,4 +1,4 @@
-import type { Register, ThemeSetArgs } from 'claude-code'
+import type { Register, ThemeSetArgs, ThemeStyle } from 'claude-code'
 
 import { makeColors } from './make-colors.js'
 
@@ -51,7 +51,7 @@ const PLAIN: ThemeSetArgs = {
 }
 
 // Claude Code before v2.1.330 refuses a theme that holds a style, so it is added apart from PLAIN.
-const STYLE = {
+const STYLE: ThemeStyle = {
   Text: { fontFamily: ['sans'], fontWeight: 'regular', fontSize: 17, lineHeight: 27, letterSpacing: 0.1 },
   // Headings take the warning role, the Gruvbox orange
   Heading: { fontFamily: ['sans'], fontWeight: 'bold', color: 'text-warning', letterSpacing: 0.2 },
