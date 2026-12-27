@@ -141,7 +141,7 @@ OUT=$(bash -c '"$0" acme/sandbox issue 12' "$LAUNCH" 2>&1); RC=$?
 [ "$RC" = 0 ] && [ "$(field ok)" = True ] && ok "launch reports ok (remote matched case-insensitively)" || bad "launch reports ok"
 [ "$(field checkout)" = "$WORK/home/Projects/sandbox" ] && ok "it picked the primary checkout, not the worktree" || bad "checkout"
 sleep 1
-tmux -L gh-task has-session -t "=$(field session)" 2>/dev/null && ok "the session outlives the calling shell" || bad "session survives"
+tmux -L "$(field attach | cut -d" " -f3)" has-session -t "=$(field session)" 2>/dev/null && ok "the session outlives the calling shell" || bad "session survives"
 WT=$(field worktree)
 [[ "$WT" == "$XDG_CACHE_HOME/gh-task-launch/worktrees/task-acme-sandbox-issue-12-"* ]] && [ "$(sed -n 1p "$FAKE_OUT")" = "$WT" ] &&
   ok "claude ran in a fresh worktree" || bad "claude cwd: $(sed -n 1p "$FAKE_OUT")"
@@ -181,6 +181,12 @@ run acme/hashy issue 5; sleep 1
 [ "$(field ok)" = True ] && [ "$(sed -n 1p "$FAKE_OUT" 2>/dev/null)" = "$(field worktree)" ] && ok "a '#' in the checkout path does not move the job" || bad "hash path: $(sed -n 1p "$FAKE_OUT" 2>/dev/null)"
 clone "$WORK/home/Projects/gone" git@github.com:acme/gone.git; item acme/gone issues 1 OWNER octocat
 run acme/gone issue 1;                 expect "an origin that cannot be fetched is launch_failed" 0 launch_failed
+# Each job gets its own tmux server, so each starts with the environment of its own press
+item acme/sandbox issues 31 OWNER octocat; item acme/sandbox issues 32 OWNER octocat
+OUT=$(FAKE_OUT="$WORK/a.out" ONLY_A=a TASK_KEEP_ENV="FAKE_OUT:FAKE_SLEEP:ONLY_A" "$LAUNCH" acme/sandbox issue 31 2>&1)
+OUT=$(FAKE_OUT="$WORK/b.out" ONLY_B=b TASK_KEEP_ENV="FAKE_OUT:FAKE_SLEEP:ONLY_B" "$LAUNCH" acme/sandbox issue 32 2>&1); sleep 1
+grep -qx 'ONLY=a' "$WORK/a.out" && grep -qx 'ONLY=b' "$WORK/b.out" && ok "two jobs each get only their own press's variables" ||
+  bad "per-job env: $(grep ONLY= "$WORK/a.out" "$WORK/b.out" 2>&1 | tr '\n' ' ')"
 # A claude that dies a few seconds in is not "Started", and its last words reach the caller (own server: fresh env)
 item acme/sandbox issues 30 OWNER octocat
 OUT=$(TASK_SOCKET=gh-fail FAKE_FAIL=1 TASK_KEEP_ENV="FAKE_OUT:FAKE_SLEEP:FAKE_FAIL" "$LAUNCH" acme/sandbox issue 30 2>&1); RC=$?

@@ -24,7 +24,7 @@ Output:  one JSON line. {"ok": true, "checkout", "worktree", "session", "attach"
 Reasons: bad_args · missing_tool · no_checkout · ambiguous_checkout · already_running ·
          unreadable · wrong_kind · outside_voice · fork_head · launch_failed
 Env:     TASK_ROOTS   colon-separated dirs searched for checkouts, 3 levels deep (default: ~/projects)
-         TASK_SOCKET  tmux server name (default: gh-task)
+         TASK_SOCKET  tmux server name (default: gh-task-<hash of the session name>, one server per job)
          TASK_PINS    pin file (default: ~/.config/gh-task-launch/checkouts.tsv)
          TASK_KEEP_ENV  colon-separated extra variable names passed to the job (the rest are dropped)
 Pin a checkout when two clones share a remote: one "owner/repo<TAB>/abs/path" per line.
@@ -287,8 +287,10 @@ def main(argv):
     if not os.path.isdir(path):
         refuse("no_checkout", "pinned path does not exist: " + path)
 
-    sock = os.environ.get("TASK_SOCKET", "gh-task")
     name = re.sub(r"[^a-z0-9_-]", "_", ("task-" + repo.replace("/", "-") + "-" + kind + "-" + number).lower())
+    # One tmux server per job: a server keeps the environment it started with, so a shared one would hand every later
+    # job the first press's. Named by a hash, since a socket path past ~100 bytes cannot be bound.
+    sock = os.environ.get("TASK_SOCKET") or "gh-task-" + hashlib.sha256(name.encode()).hexdigest()[:12]
     url = "https://github.com/" + repo + ("/pull/" if kind == "pr" else "/issues/") + number
     what = "pull request" if kind == "pr" else "issue"
     cache = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "gh-task-launch")
