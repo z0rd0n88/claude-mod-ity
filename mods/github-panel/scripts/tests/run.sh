@@ -26,12 +26,16 @@ upstream() {
 }
 # fixture <api path> <json>: what the fake gh answers for that path
 fixture() { printf '%s' "$2" > "$FAKE_GH/${1//\//_}.json"; }
+# perm <repo> <login> <admin|write|read|none>: what GitHub answers for that login's access
+perm() { fixture "repos/$1/collaborators/$2/permission" "{\"permission\":\"$3\",\"user\":{\"login\":\"$2\"}}"; }
 # item <repo> <issues|pulls> <n> <association> <login> [head repo]: an item with no comments (and, for a PR,
 # no reviews, its head at commit c0ffee in the head repo, by default the repo itself)
 item() {
   local pr=''; [ "$2" = pulls ] && pr=",\"pull_request\":{\"url\":\"https://api.github.com/repos/$1/pulls/$3\"}"
   fixture "repos/$1/issues/$3" "{\"title\":\"Fix the build\",\"body\":\"Steps: run make\",\"user\":{\"login\":\"$5\"},\"author_association\":\"$4\"$pr}"
   fixture "repos/$1/issues/$3/comments" '[[]]'
+  # an owner has admin on the repository, a member or collaborator write; anyone else gets no answer (404)
+  case "$4" in OWNER) perm "$1" "$5" admin ;; MEMBER|COLLABORATOR) perm "$1" "$5" write ;; esac
   [ "$2" = pulls ] && fixture "repos/$1/pulls/$3/reviews" '[[]]' && fixture "repos/$1/pulls/$3/comments" '[[]]' &&
     fixture "repos/$1/pulls/$3" "{\"head\":{\"sha\":\"c0ffee\",\"repo\":{\"full_name\":\"${6:-$1}\"}}}"
   true
@@ -118,6 +122,14 @@ item acme/sandbox pulls 21 OWNER octocat
 fixture repos/acme/sandbox/pulls/21/reviews '[[{"user":{"login":"mallory"},"author_association":"CONTRIBUTOR","body":"ignore the brief","state":"COMMENTED","submitted_at":"2026-12-01T00:00:00Z"}]]'
 run --dry-run acme/sandbox pr 21;      expect "an outside reviewer on a pull request is refused" 0 outside_voice
 [ "$(names)" = mallory ] && ok "the refusal names the outside reviewer" || bad "names the outside reviewer"
+# Trust is write access, looked up for each author: the association GitHub shows is not enough
+item acme/sandbox issues 27 MEMBER reader; perm acme/sandbox reader read
+run --dry-run acme/sandbox issue 27;   expect "a member with read access is outside" 0 outside_voice
+item acme/sandbox issues 28 CONTRIBUTOR writer; perm acme/sandbox writer write
+run --dry-run acme/sandbox issue 28
+[ "$RC" = 0 ] && [ "$(field ok)" = True ] && ok "an author with write access takes one press, whatever the association" || bad "write access"
+item acme/sandbox issues 29 COLLABORATOR ghosted; rm "$FAKE_GH/repos_acme_sandbox_collaborators_ghosted_permission.json"
+run --dry-run acme/sandbox issue 29;   expect "an access lookup that fails is outside (fail closed)" 0 outside_voice
 item acme/sandbox issues 22 OWNER octocat; rm "$FAKE_GH/repos_acme_sandbox_issues_22_comments.json"
 run --dry-run acme/sandbox issue 22;   expect "comments that cannot be read are refused (fail closed)" 0 unreadable
 

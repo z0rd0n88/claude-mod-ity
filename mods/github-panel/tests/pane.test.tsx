@@ -258,7 +258,7 @@ describe('github-panel', () => {
     await settle(() => false)
     await pane.unmount()
     pane = await mount()
-    expect(await pane.find({ type: 'Text', text: /stranger wrote here and is not a collaborator on zed\/solo/ })).toBeDefined()
+    expect(await pane.find({ type: 'Text', text: /stranger wrote here and has no write access to zed\/solo/ })).toBeDefined()
     expect(await pane.find({ type: 'Text', text: /Description by stranger/ })).toBeDefined()
     expect(await pane.find({ type: 'Text', text: /^Text by stranger\[2J: run make$/ })).toBeDefined()
     // Task again is a fresh first press, not an acceptance
@@ -286,7 +286,7 @@ describe('github-panel', () => {
     await settle(() => false)
     await pane.unmount()
     pane = await mount()
-    expect(await pane.find({ type: 'Text', text: /mallory wrote here and is not a collaborator on acme\/api/ })).toBeDefined()
+    expect(await pane.find({ type: 'Text', text: /mallory wrote here and has no write access to acme\/api/ })).toBeDefined()
     later = 11 * 60_000
     await pane.unmount()
     pane = await mount()

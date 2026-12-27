@@ -9,7 +9,7 @@ CLAUDE* scrubbed from its environment. That session scopes the item, writes the 
 run-job. This script only starts it, and never puts issue text on a command line.
 
 Before starting, it reads the item's text with gh (description, comments and, on a pull request,
-reviews and review comments) and refuses when anyone outside the repository wrote any of it. A pull
+reviews and review comments) and refuses when anyone without write access to the repository wrote any of it. A pull
 request whose head branch lives in a fork is refused outright (fork_head): no press accepts it. The refusal
 carries a digest of exactly that outside text (and the head commit); --accept with that digest starts
 the job, and any edit, new comment or new commit since makes the digest differ, so it is refused
@@ -49,7 +49,7 @@ PIN_ORIGIN = re.compile(r"[:/]([^/\s:]+/[^/\s]+?)(?:\.git)?/?$")
 SKIP_DIRS = {"node_modules", ".worktrees"}
 DEPTH = 3
 
-TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
+LOGIN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}$")
 # The job's environment is an allowlist: what claude, gh, git and tmux need, and no other secrets this caller holds.
 ENV_KEEP = {"HOME", "PATH", "USER", "LOGNAME", "SHELL", "TERM", "COLORTERM", "LANG", "TZ", "TMPDIR", "TMUX_TMPDIR",
             "SSH_AUTH_SOCK", "GH_TOKEN", "GITHUB_TOKEN", "GH_HOST", "GH_CONFIG_DIR", "CLAUDE_CONFIG_DIR",
@@ -221,6 +221,19 @@ def find_checkout(target, roots, pins):
     return [p for p, o in found if o.split("/")[0].lower() == owner and renamed_to(o, want)]
 
 
+def can_write(repo, login):
+    """True when login has admin, maintain or write access to repo. Anything else, an app's login such as
+    dependabot[bot] and a failed lookup included, is outside (fail closed)."""
+    if not LOGIN.match(login):
+        return False
+    r = subprocess.run(["gh", "api", "repos/" + repo + "/collaborators/" + login + "/permission"], capture_output=True, text=True)
+    try:
+        # "permission" reads maintain as write and triage as read
+        return r.returncode == 0 and json.loads(r.stdout).get("permission") in ("admin", "write")
+    except ValueError:
+        return False
+
+
 def fresh_worktree(path, dest):
     """A detached worktree of origin's default branch, freshly fetched, for the job alone: the clone's own branch and
     files are never touched, and two jobs in one repo can run side by side."""
@@ -301,12 +314,16 @@ def main(argv):
     rows, sha = item_text(repo, kind, number)
     prompt = PROMPT.format(what=what, url=url, flags=FLAGS, snapshot=snapshot, code=PR_CODE.format(sha=sha) if kind == "pr" else "")
     # Acceptance binds to the outside text itself (and the head commit), not to who wrote it: any change since is refused.
-    outside_rows = [r for r in rows if r[2] not in TRUSTED]
+    # Trust is write access, looked up once per author: the association GitHub shows also covers read-only members.
+    # The code row names the repository itself (fork heads were refused above).
+    writers = {repo.lower()} | {login.lower() for login in {r[1] for r in rows} if login.lower() != repo.lower()
+                                and can_write(repo, login)}
+    outside_rows = [r for r in rows if r[1].lower() not in writers]
     digest = hashlib.sha256(json.dumps([outside_rows, sha]).encode()).hexdigest()
     outside = sorted({login for _, login, _, _ in outside_rows})
     if outside and accept != digest:
         refuse("outside_voice", ", ".join(outside) + " wrote text in " + repo + "#" + number + " and "
-               + ("are not collaborators" if len(outside) > 1 else "is not a collaborator")
+               + ("have" if len(outside) > 1 else "has") + " no write access to it"
                + ". Pass --accept " + digest + " to start on exactly this text.", names=outside, digest=digest,
                # ponytail: the whole text, unbounded; cap it if a long thread overflows the pane's stdout limit
                outside=[{"heading": h, "login": login, "body": b} for h, login, _, b in outside_rows])
