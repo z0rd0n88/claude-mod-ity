@@ -1,0 +1,109 @@
+# Plan: session-namer mod
+
+**Goal:** every Claude Code session title **fits** `task[pr:#][issue:#][repo]`. A mod in each
+session checks its own title every 4 minutes and renames it when it stops fitting.
+
+**Home:** `claude-mod-ity`, as `mods/session-namer/`. This file moves there in step 1.
+
+## Title format
+
+`task[pr:#][issue:#][repo]`, written without spaces. A field with no value is left out.
+
+| Field | Source |
+|---|---|
+| `task` | one `$.model.complete` call (Haiku) over the last 5 turns: kebab-case, at most 5 words, as short and descriptive as possible |
+| `pr` | `gh pr view --json number,closingIssuesReferences` on the session's branch |
+| `issue` | the first closing reference of that PR |
+| `repo` | `$.session.repo()`; the folder name outside git |
+
+Examples: `fix-login-timeout[pr:36][issue:12][vbe]`, `fix-login-timeout[pr:36][vbe]`,
+`session-namer-plan[my-skills]`.
+
+A title **fits** when it parses in this format, its bracket fields equal their sources, and
+fewer than 5 turns have passed since its `task` was written. Each tick repairs the cheapest
+part that fails:
+
+- **Brackets stale:** rebuild the brackets and keep the `task` text. Costs no tokens.
+- **Task missing or 5 turns old:** make the one model call, then rebuild the whole title.
+
+A title the user typed is **theirs**; every other title is the app's. Rename the app's titles
+at once. For theirs, offer Rename and Keep, and remember Keep for that title.
+
+Every rename writes both names: the Claude Code session name (`/rename`) and the Desktop
+sidebar title (the app's `set_session_title`), so Desktop and the terminal agree.
+
+## Steps
+
+1. **Tracer bullet.** Build only what fills the table below.
+   - `plugin.json`, `hooks/hooks.json`, `hooks/register.ts`. `session.start` starts
+     `$.clock.every(240_000, ...)`.
+   - The first tick logs the title it read, `$.session.repo()` and `$.session.surface()`,
+     then renames once to a fixed test title by both write paths.
+   - **Done when** every cell holds pass, fail or n/a from a live run, and the repo logged
+     in the worktree session is the repo's name:
+
+     | Session | Logged title equals shown title | `/rename` changes the terminal name | `set_session_title` changes the sidebar title |
+     |---|---|---|---|
+     | Desktop, in a worktree | | | |
+     | Terminal | | | |
+     | Cloud | | | |
+
+   - **Then stop:** show the user the filled table and wait for their go-ahead.
+2. **Brackets.** A pure function builds the bracket part and tells whether a title's
+   brackets are stale.
+   - **Done when** `claude plugin test mods/session-namer` passes these six cases: each of
+     the four field combinations, a wrong-repo title, a title with no brackets.
+3. **Task text.** The model call, gated on the turn count kept in `$.store`.
+   - **Done when** tests with a stubbed model pass these three cases: fewer than 5 new
+     turns makes zero model calls; 5 new turns makes one; an answer that is not kebab-case
+     leaves the title unchanged.
+4. **Theirs or the app's.** In Desktop, `set_session_title` already asks the user before
+   replacing a title they typed. In the terminal, a `command.run` hook on `rename` marks a
+   person-typed title as theirs, and a row above the prompt offers Rename and Keep.
+   - **Done when** tests pass for both paths, and in a live terminal session `/rename foo`
+     is followed by the offer and `foo` stays until Rename is pressed.
+5. **Ship.** Remove the test rename, run `scripts/check.sh`, add the mod's entry to
+   `CLAUDE_CODE_PLUGIN_DIRS`, open the PR.
+   - **Done when** `scripts/check.sh` exits 0 and `claude plugin list` shows
+     `session-namer@inline` at the worktree path.
+
+## Reference
+
+### What step 1 is testing
+
+| Surface | Write path | Known so far |
+|---|---|---|
+| Terminal | `$.command.run({ command: 'rename', args })` | the call exists in the mod API; never run with `rename` |
+| Desktop | `set_session_title` with `session_id: "self"`, through `$.mcp.call` | the tool exists; a mod reaching it is unproven |
+| Cloud | the same mod | whether a cloud session loads the mod is unproven |
+| Claude chat | none | outside this plan: a mod is a Claude Code plugin, and no rename route for a chat was found |
+
+### Found by running, 2026-12-28
+
+- The Desktop title and the `claude agents --json` `name` are separate values: one session's
+  title was cut at a different length in each. This is why every rename writes both.
+- Desktop records who set a title: `list_sessions` labels each "auto-generated title" or
+  "title set by an agent".
+- `$.session` has no title field and no title setter (grep of the mod types for `title` and
+  `rename`). The mod reads its title from `claude agents --json`, matched on `$.session.id()`.
+- Classic `settings.json` hooks have no timer event in the part of the event list read
+  (`ClassicResultFields`); the timer is the mod's `$.clock.every`.
+
+### If step 1 fails
+
+- **`/rename` from a mod is refused:** terminal names stay as they are; report it.
+- **A mod cannot reach `set_session_title`:** Desktop cannot tell the user's titles from
+  the app's. Put the choice to the user: suggest-only for those titles, or one watcher
+  session that renames with the app's tool at one agent turn per tick.
+
+### Cost and reach
+
+- Sessions load the mod at start, so sessions already open pick it up on restart.
+- Per tick and session: one `claude agents --json` and one `gh pr view`. With 14 sessions,
+  28 short processes every 4 minutes.
+
+### Assumptions to confirm with the user
+
+- "Bob case", heard on the voice call, is read as kebab-case.
+- A session with an issue and no PR shows no `issue` field.
+- The interval is fixed at 4 minutes, inside the 3 to 5 asked for.

@@ -1,0 +1,9 @@
+{
+  "name": "session-namer",
+  "version": "0.1.0",
+  "description": "Tracer bullet: every 4 minutes, reads this session's title and, once the prompt namer-test-go was sent, renames the session to a fixed test title by /rename and by the Desktop app's set_session_title.",
+  "author": {
+    "name": "z0rd0n88"
+  },
+  "license": "MIT"
+}
