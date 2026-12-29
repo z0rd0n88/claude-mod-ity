@@ -1,4 +1,4 @@
-import type { Register, ThemeSetArgs } from 'claude-code'
+import type { Register, ThemeSetArgs, ThemeStyle } from 'claude-code'
 
 import { makeColors } from './make-colors.js'
 
@@ -49,7 +49,7 @@ const PLAIN: ThemeSetArgs = {
 }
 
 // Claude Code before v2.1.330 refuses a theme that holds a style, so it is added apart from PLAIN.
-const STYLE = {
+const STYLE: ThemeStyle = {
   Text: { fontFamily: ['sans'], fontWeight: 'semibold', fontSize: 14, lineHeight: 22, letterSpacing: 0.15 },
   Heading: { fontFamily: ['serif'], fontWeight: 'regular', color: 'text-warning', letterSpacing: 0.2 },
   UserMessage: {
