@@ -1140,6 +1140,17 @@ describe('parseSuggestions', () => {
     expect(parseSuggestions('Truncate the events table')).toEqual([])
     expect(parseSuggestions('Overwrite the config file')).toEqual([])
     expect(parseSuggestions('Uninstall the old package')).toEqual([])
+    // Only the cluster rule catches this one.
+    expect(parseSuggestions('Run tar -xzf build.tgz')).toEqual([])
+    expect(parseSuggestions('Run git branch (-D) old-work')).toEqual([])
+    expect(parseSuggestions('Run git push origin +main')).toEqual([])
+    expect(parseSuggestions('Run git push --mirror')).toEqual([])
+    expect(parseSuggestions('Discard the local changes')).toEqual([])
+    expect(parseSuggestions('Run git restore src')).toEqual([])
+    expect(parseSuggestions('Run git checkout -- src')).toEqual([])
+    expect(parseSuggestions('Run git stash clear')).toEqual([])
+    expect(parseSuggestions('Run rmdir build')).toEqual([])
+    expect(parseSuggestions('Run unlink build')).toEqual([])
     // A hyphen inside a word is no flag.
     expect(parseSuggestions('Fix the off-by-one in the feed parser')).toEqual(['Fix the off-by-one in the feed parser'])
   })
@@ -1532,6 +1543,7 @@ describe('settings', () => {
     // A count of days: 0 keeps every log, and anything that is no count reads as the default.
     expect(settings({ logDays: 0 }).logDays).toBe(0)
     expect(settings({ logDays: 7.9 }).logDays).toBe(7)
+    expect(settings({ logDays: 1e12 }).logDays).toBe(3650)
     expect(settings({ logDays: -3 }).logDays).toBe(30)
     expect(settings({ logDays: 'all' }).logDays).toBe(30)
     // Repo steps are on unless turned off.
@@ -1749,45 +1761,79 @@ describe('settings', () => {
 describe('old logs', () => {
   const ROOT = '/home/u/.claude/logs/next-action-hero'
   const entry = (name: string, kind: 'file' | 'dir' | 'other' = 'dir') => ({ name, kind, size: 0, mtimeMs: 0, isLink: kind === 'other' })
-  // The 10th of December 2026: with 30 days kept, the oldest day that stays is the 10th of November.
-  const start = async ($: any, on: any, listed: ReturnType<typeof entry>[], exists = true): Promise<string[][]> => {
-    const runs: string[][] = []
+  type Seen = { runs: string[][]; looked: string[]; said: string[] }
+  // The 10th of December 2026. `calls` holds every rm, every look at the disk and every transcript line.
+  const start = async ($: any, on: any, listed: ReturnType<typeof entry>[], env: Record<string, string> = { HOME: '/home/u' }, exitCode = 0): Promise<Seen> => {
+    const seen: Seen = { runs: [], looked: [], said: [] }
     on('session.start', () => ({ cwd: '/work' }))
-    on('env.get', (_: unknown, e: { name: string }) => ({ value: e.name === 'HOME' ? '/home/u' : undefined }))
+    on('env.get', (_: unknown, e: { name: string }) => ({ value: env[e.name] }))
     on('clock.now', () => ({ value: Date.UTC(2026, 11, 10, 20, 22, 30, 5) }))
-    on('fs.exists', () => ({ value: exists }))
-    on('fs.list', (_: unknown, e: { path: string }) => ({ value: e.path === ROOT ? listed : [] }))
+    on('ui.log', (_: unknown, e: { text: string }) => {
+      seen.said.push(e.text)
+      return { value: undefined }
+    })
+    on('fs.exists', (_: unknown, e: { path: string }) => {
+      seen.looked.push(e.path)
+      return { value: listed.length > 0 }
+    })
+    on('fs.list', (_: unknown, e: { path: string }) => {
+      seen.looked.push(e.path)
+      return { value: listed }
+    })
     on('process.run', (_: unknown, e: { argv: readonly string[] }) => {
-      runs.push([...e.argv])
-      return ran('')
+      seen.runs.push([...e.argv])
+      return ran('', exitCode, exitCode ? 'rm: Permission denied' : '')
     })
     await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
     await settle()
-    return runs
+    return seen
   }
 
-  test('with the log on, a session start deletes the day folders older than logDays, and nothing else', { options: { log: true } }, async ($, on) => {
-    const runs = await start($, on, [
+  test('with the log on, a session start deletes the day folders older than logDays, and nothing else, and says so', { options: { log: true } }, async ($, on) => {
+    const seen = await start($, on, [
       entry('2026-11-09'),
-      entry('2026-11-10'),
+      entry('2026-11-10'), // 30 days back: the oldest day that stays
       entry('2026-12-10'),
       entry('2025-01-01', 'other'), // a link: never followed
       entry('2025-01-02', 'file'),
       entry('archive'),
       entry('2025-01-03 -rf'),
     ])
-    expect(runs).toEqual([['rm', '-r', '--', `${ROOT}/2026-11-09`]])
+    expect(seen.runs).toEqual([['rm', '-rf', '--', `${ROOT}/2026-11-09`]])
+    expect(seen.said).toEqual(['next-action-hero: deleted 1 log day older than 2026-11-10'])
   })
 
-  test('logDays sets how many days stay, and 0 keeps them all', { options: { log: true, logDays: 0 } }, async ($, on) => {
-    expect(await start($, on, [entry('2020-01-01')])).toEqual([])
+  test('logDays sets how many days stay', { options: { log: true, logDays: 7 } }, async ($, on) => {
+    const seen = await start($, on, [entry('2026-12-02'), entry('2026-12-03'), entry('2026-11-09')])
+    expect(seen.runs).toEqual([['rm', '-rf', '--', `${ROOT}/2026-12-02`, `${ROOT}/2026-11-09`]])
   })
 
-  test('with the log off, nothing is listed or deleted', async ($, on) => {
-    expect(await start($, on, [entry('2020-01-01')])).toEqual([])
+  test('a logDays of 0 keeps every day and looks at nothing', { options: { log: true, logDays: 0 } }, async ($, on) => {
+    expect(await start($, on, [entry('2020-01-01')])).toEqual({ runs: [], looked: [], said: [] })
   })
 
-  test('with no log folder yet, rm never runs', { options: { log: true } }, async ($, on) => {
-    expect(await start($, on, [entry('2020-01-01')], false)).toEqual([])
+  test('with the log off, nothing is looked at or deleted', async ($, on) => {
+    expect(await start($, on, [entry('2020-01-01')])).toEqual({ runs: [], looked: [], said: [] })
+  })
+
+  test('with no log folder yet, or nothing old in it, rm never runs', { options: { log: true } }, async ($, on) => {
+    expect((await start($, on, [])).runs).toEqual([])
+  })
+
+  test('nothing old means no rm and no line', { options: { log: true } }, async ($, on) => {
+    expect(await start($, on, [entry('2026-12-09')])).toMatchObject({ runs: [], said: [] })
+  })
+
+  test('a config folder that is not an absolute path is left alone', { options: { log: true } }, async ($, on) => {
+    expect(await start($, on, [entry('2020-01-01')], { CLAUDE_CONFIG_DIR: 'cfg' })).toEqual({ runs: [], looked: [], said: [] })
+  })
+
+  test('a Windows home is no absolute path either', { options: { log: true } }, async ($, on) => {
+    expect(await start($, on, [entry('2020-01-01')], { USERPROFILE: 'C:\\Users\\u' })).toEqual({ runs: [], looked: [], said: [] })
+  })
+
+  test('an rm that fails leaves one line and the mod on', { options: { log: true } }, async ($, on) => {
+    const seen = await start($, on, [entry('2020-01-01')], { HOME: '/home/u' }, 1)
+    expect(seen.said).toEqual(['next-action-hero: old logs not deleted: Error: rm: Permission denied'])
   })
 })

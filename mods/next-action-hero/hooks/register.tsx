@@ -654,12 +654,15 @@ async function logRoot($: EngineInterface): Promise<string> {
 async function pruneLogs($: EngineInterface, keepDays: number): Promise<void> {
   try {
     const root = await logRoot($)
-    if (!(await $.fs.exists(root))) return
+    // A root that is not absolute could be one folder to $.fs and another to rm.
+    if (!root.startsWith('/') || !(await $.fs.exists(root))) return
     const oldest = new Date((await $.clock.now()) - keepDays * 86_400_000).toISOString().slice(0, 10)
     const old = (await $.fs.list(root)).filter(e => e.kind === 'dir' && /^\d{4}-\d{2}-\d{2}$/.test(e.name) && e.name < oldest).map(e => `${root}/${e.name}`)
     if (!old.length) return
-    const ran = await $.process.run(['rm', '-r', '--', ...old], { timeoutMs: GH_MS })
+    // -f: a session that started beside this one may have deleted them first.
+    const ran = await $.process.run(['rm', '-rf', '--', ...old], { timeoutMs: GH_MS })
     if (ran.exitCode !== 0) throw new Error(ran.stderr.trim() || `rm exited ${ran.exitCode}`)
+    quietLog($, `next-action-hero: deleted ${old.length} log day${old.length === 1 ? '' : 's'} older than ${oldest}`)
   } catch (err) {
     quietLog($, `next-action-hero: old logs not deleted: ${reason(err)}`)
   }
@@ -781,10 +784,11 @@ const RISKY = new RegExp(
   [
     /https?:\/\/|\bwww\./.source,
     /[|;`<>]|&&|\$\(/.source,
-    /\brm\b|\bcurl\b|\bwget\b|\bsudo\b|\bchmod\b|\bchown\b|--force|\bforce[- ]?push|--hard\b|--no-verify\b|\bgit clean\b/.source,
-    // A short flag that forces or deletes, alone or in a cluster: -f, -D, -xfd.
-    /(?:^|\s)-[a-z]*[fd][a-z]*\b/.source,
-    /\b(?:delet(?:e[ds]?|ing)|drop(?:s|ped|ping)?|destroy\w*|wip(?:e[ds]?|ing)|eras(?:e[ds]?|ing)|purg(?:e[ds]?|ing)|truncat\w*|overwrit\w*|uninstall\w*|deploy\w*|publish\w*)\b/.source,
+    /\brm\b|\bcurl\b|\bwget\b|\bsudo\b|\bchmod\b|\bchown\b|--force|\brmdir\b|\bunlink\b|\bforce[- ]?push|--hard\b|--no-verify\b|--mirror\b/.source,
+    /\bgit (?:clean|restore)\b|\bcheckout --|\bstash clear\b/.source,
+    // A short flag that forces or deletes, alone or in a cluster: -f, -D, -xfd. And a refspec that forces: +main.
+    /(?:^|[\s("'])-[a-z]*[fd][a-z]*\b|\s\+\w/.source,
+    /\b(?:discard\w*|delet(?:e[ds]?|ing)|drop(?:s|ped|ping)?|destroy\w*|wip(?:e[ds]?|ing)|eras(?:e[ds]?|ing)|purg(?:e[ds]?|ing)|truncat\w*|overwrit\w*|uninstall\w*|deploy\w*|publish\w*)\b/.source,
     /\b(?:secrets?|tokens?|passwords?|credentials?|keys?)\b|\.env\b/.source,
   ].join('|'),
   'i',
@@ -1012,8 +1016,8 @@ export function settings(options: Readonly<Record<string, unknown>>): Settings {
     suggest: options.suggest === true,
     suggestLimit: Math.max(0, Math.floor(Number(options.suggestLimit ?? 20)) || 0),
     log: options.log === true,
-    // Deleting is the one thing here that cannot be undone, so only a real count sets it: 0 keeps every log.
-    logDays: typeof options.logDays === 'number' && Number.isFinite(options.logDays) && options.logDays >= 0 ? Math.floor(options.logDays) : 30,
+    // 0 keeps every log. A value that is no count reads as the default, like every other setting; ten years at most, so the cutoff is a real date.
+    logDays: typeof options.logDays === 'number' && Number.isFinite(options.logDays) && options.logDays >= 0 ? Math.min(3650, Math.floor(options.logDays)) : 30,
   }
 }
 

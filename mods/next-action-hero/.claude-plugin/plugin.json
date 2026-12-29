@@ -55,6 +55,7 @@
       "title": "Days of logs to keep",
       "description": "With the log on, each session start deletes the log's day folders older than this many days. 0 keeps every day.",
       "min": 0,
+      "max": 3650,
       "default": 30
     },
     "suggest": {
