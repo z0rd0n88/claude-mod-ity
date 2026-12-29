@@ -206,7 +206,7 @@ Off by default. Run `/plugin configure next-action-hero@claude-mod-ity` and turn
 - No call is made when Claude offered choices, when the reply waits on your words (the same cases that hold back repo steps: a closing question, a Next: step like "paste the output", "let me know which…", or a set of options that could not be drawn), when the repo has a step to offer, beside Desktop's next-step box (with fill or hide; with show, the call is made), or for a subagent's reply.
 - Each call uses your own Claude usage. **Suggestions per session** caps the calls; the default is 20, and 0 turns them off. A turn whose repo steps or own choices fill the band spends nothing. The count lives in the session's memory, so it starts again when Claude Code restarts.
 - Suggestions follow **Where to show the buttons** and **Most buttons at once**, which can cut the three to two.
-- A suggestion that would start like a command or a path (`/`, `!`, `@`, `&`, `# `, `.`, `~`) or runs over 160 characters is dropped, and so is Haiku's chatter ("Here are three prompts:"). So is any suggestion with a link, shell syntax (`|`, `;`, `&&`, `$(`, a backtick, `<`, `>`), or a step that is hard to undo or touches a secret (force push, `rm`, `reset --hard`, delete, drop, deploy, publish, `curl`, `sudo`, a key, token or password). If you send a prompt or a newer turn ends before Haiku answers, its suggestions are dropped too.
+- A suggestion that would start like a command or a path (`/`, `!`, `@`, `&`, `# `, `.`, `~`) or runs over 160 characters is dropped, and so is Haiku's chatter ("Here are three prompts:"). So is any suggestion with a link, shell syntax (`|`, `;`, `&&`, `$(`, a backtick, `<`, `>`), or a step that is hard to undo or touches a secret (force push, `rm`, `--hard`, `--no-verify`, `git clean`, a short flag with `f` or `d` in it such as `-f`, `-D` or `-xfd`, delete, drop, truncate, overwrite, uninstall, deploy, publish, `curl`, `sudo`, a key, token or password). If you send a prompt or a newer turn ends before Haiku answers, its suggestions are dropped too.
 
 ### Settings
 
@@ -247,7 +247,7 @@ Off by default. To check later whether the buttons fit, run `/plugin configure n
 
 A `steps` file names the repo steps shown for that turn, and a `suggest` file Haiku's suggestions shown for it. A click file names where its button came from: `"source"` is `claude`, `repo` or `haiku`.
 
-A `turn` file holds the **whole answer**, so it can contain anything a session showed. The mod sends the files nowhere, and nothing deletes them; if you sync or commit that folder, ignore `logs/`. `$CLAUDE_CONFIG_DIR` replaces `~/.claude` when it is set. To read a day:
+A `turn` file holds the **whole answer**, so it can contain anything a session showed. The mod sends the files nowhere. While the log is on, each session start deletes the day folders older than **Days of logs to keep** (30 by default; 0 keeps every day), with `rm`; with the log off, nothing is deleted. If you sync or commit that folder, ignore `logs/`. `$CLAUDE_CONFIG_DIR` replaces `~/.claude` when it is set. To read a day:
 
 ```bash
 jq -c '{at, kind, choices, picked}' ~/.claude/logs/next-action-hero/2026-12-10/*.json

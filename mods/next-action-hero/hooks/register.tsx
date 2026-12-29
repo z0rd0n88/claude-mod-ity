@@ -629,14 +629,39 @@ export function describeWhy(w: Why): string {
  */
 async function audit($: EngineInterface, kind: 'turn' | 'click' | 'steps' | 'suggest', turnId: string, entry: Record<string, unknown>): Promise<void> {
   try {
-    const home = (await $.env.get('HOME')) ?? (await $.env.get('USERPROFILE'))
-    const dir = (await $.env.get('CLAUDE_CONFIG_DIR')) ?? (home ? `${home}/.claude` : undefined)
-    if (!dir) throw new Error('no CLAUDE_CONFIG_DIR, HOME or USERPROFILE')
+    const root = await logRoot($)
     const at = new Date(await $.clock.now()).toISOString()
     const name = `${at.slice(11, 23).replace(/:/g, '')}-${turnId.replace(/[^\w-]/g, '_')}-${kind}.json`
-    await $.fs.write(`${dir}/logs/next-action-hero/${at.slice(0, 10)}/${name}`, `${JSON.stringify({ at, kind, turnId, ...entry }, null, 2)}\n`)
+    await $.fs.write(`${root}/${at.slice(0, 10)}/${name}`, `${JSON.stringify({ at, kind, turnId, ...entry }, null, 2)}\n`)
   } catch (err) {
     quietLog($, `next-action-hero: audit log not written: ${reason(err)}`)
+  }
+}
+
+/** The folder the audit entries go in, one folder per UTC day. */
+async function logRoot($: EngineInterface): Promise<string> {
+  const home = (await $.env.get('HOME')) ?? (await $.env.get('USERPROFILE'))
+  const dir = (await $.env.get('CLAUDE_CONFIG_DIR')) ?? (home ? `${home}/.claude` : undefined)
+  if (!dir) throw new Error('no CLAUDE_CONFIG_DIR, HOME or USERPROFILE')
+  return `${dir}/logs/next-action-hero`
+}
+
+/**
+ * Deletes the day folders older than `keepDays`, so a log left on does not keep every answer for good. Only a real folder
+ * named as a day goes, never a link, a file or any other name, and each path is the mod's own, so rm gets nothing a log
+ * entry could have named. $.fs has no delete, hence rm; where there is no rm the folders stay and the transcript says so.
+ */
+async function pruneLogs($: EngineInterface, keepDays: number): Promise<void> {
+  try {
+    const root = await logRoot($)
+    if (!(await $.fs.exists(root))) return
+    const oldest = new Date((await $.clock.now()) - keepDays * 86_400_000).toISOString().slice(0, 10)
+    const old = (await $.fs.list(root)).filter(e => e.kind === 'dir' && /^\d{4}-\d{2}-\d{2}$/.test(e.name) && e.name < oldest).map(e => `${root}/${e.name}`)
+    if (!old.length) return
+    const ran = await $.process.run(['rm', '-r', '--', ...old], { timeoutMs: GH_MS })
+    if (ran.exitCode !== 0) throw new Error(ran.stderr.trim() || `rm exited ${ran.exitCode}`)
+  } catch (err) {
+    quietLog($, `next-action-hero: old logs not deleted: ${reason(err)}`)
   }
 }
 
@@ -756,8 +781,10 @@ const RISKY = new RegExp(
   [
     /https?:\/\/|\bwww\./.source,
     /[|;`<>]|&&|\$\(/.source,
-    /\brm\b|\bcurl\b|\bwget\b|\bsudo\b|\bchmod\b|\bchown\b|--force|(?:^|\s)-f\b|\bforce[- ]?push|\breset --hard\b/.source,
-    /\b(?:delet(?:e[ds]?|ing)|drop(?:s|ped|ping)?|destroy\w*|wip(?:e[ds]?|ing)|eras(?:e[ds]?|ing)|purg(?:e[ds]?|ing)|deploy\w*|publish\w*)\b/.source,
+    /\brm\b|\bcurl\b|\bwget\b|\bsudo\b|\bchmod\b|\bchown\b|--force|\bforce[- ]?push|--hard\b|--no-verify\b|\bgit clean\b/.source,
+    // A short flag that forces or deletes, alone or in a cluster: -f, -D, -xfd.
+    /(?:^|\s)-[a-z]*[fd][a-z]*\b/.source,
+    /\b(?:delet(?:e[ds]?|ing)|drop(?:s|ped|ping)?|destroy\w*|wip(?:e[ds]?|ing)|eras(?:e[ds]?|ing)|purg(?:e[ds]?|ing)|truncat\w*|overwrit\w*|uninstall\w*|deploy\w*|publish\w*)\b/.source,
     /\b(?:secrets?|tokens?|passwords?|credentials?|keys?)\b|\.env\b/.source,
   ].join('|'),
   'i',
@@ -968,6 +995,7 @@ export interface Settings {
   suggest: boolean
   suggestLimit: number
   log: boolean
+  logDays: number
 }
 
 export function settings(options: Readonly<Record<string, unknown>>): Settings {
@@ -984,6 +1012,8 @@ export function settings(options: Readonly<Record<string, unknown>>): Settings {
     suggest: options.suggest === true,
     suggestLimit: Math.max(0, Math.floor(Number(options.suggestLimit ?? 20)) || 0),
     log: options.log === true,
+    // Deleting is the one thing here that cannot be undone, so only a real count sets it: 0 keeps every log.
+    logDays: typeof options.logDays === 'number' && Number.isFinite(options.logDays) && options.logDays >= 0 ? Math.floor(options.logDays) : 30,
   }
 }
 
@@ -1048,6 +1078,12 @@ export const register: Register = (on, options) => {
   const { surfaces, repoSteps: readsRepo, log } = config
   // Whether this session's one line was said, for when the atoms are what broke.
   const said = { isSaid: false }
+
+  // Not awaited: the session starts whatever the old logs do. pruneLogs never throws.
+  on('session.start', async ($, e, next) => {
+    if (log && config.logDays > 0) void pruneLogs($, config.logDays)
+    return next(e)
+  })
 
   // What each call of the turn did: the files it edited, its test runs and pushes. A refused call did nothing.
   on('tool.call', async ($, e, next) => {

@@ -1,6 +1,6 @@
 {
   "name": "next-action-hero",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "description": "Buttons above the prompt for the choices Claude's last reply offered: yes/no, A/B/C, list items, Next: lines. When a reply offers none, a marked step the turn left open in the repo. A click sends that choice as your prompt.",
   "author": {
     "name": "z0rd0n88"
@@ -47,8 +47,15 @@
     "log": {
       "type": "boolean",
       "title": "Log answers and clicks",
-      "description": "Write every answer, in full, and every button click to logs/next-action-hero in the Claude config folder. Nothing deletes the files.",
+      "description": "Write every answer, in full, and every button click to logs/next-action-hero in the Claude config folder. A session start deletes the days older than the setting below.",
       "default": false
+    },
+    "logDays": {
+      "type": "number",
+      "title": "Days of logs to keep",
+      "description": "With the log on, each session start deletes the log's day folders older than this many days. 0 keeps every day.",
+      "min": 0,
+      "default": 30
     },
     "suggest": {
       "type": "boolean",

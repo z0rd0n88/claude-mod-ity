@@ -1130,6 +1130,20 @@ describe('parseSuggestions', () => {
     expect(parseSuggestions('Print the secrets file')).toEqual([])
   })
 
+  test('a flag that forces or deletes, in any cluster, and a step that skips a check are dropped', () => {
+    expect(parseSuggestions('Run git branch -D old-work')).toEqual([])
+    expect(parseSuggestions('Run git branch -d old-work')).toEqual([])
+    expect(parseSuggestions('Run git clean -xfd')).toEqual([])
+    expect(parseSuggestions('Run git clean')).toEqual([])
+    expect(parseSuggestions('Run git checkout --hard')).toEqual([])
+    expect(parseSuggestions('Commit with --no-verify')).toEqual([])
+    expect(parseSuggestions('Truncate the events table')).toEqual([])
+    expect(parseSuggestions('Overwrite the config file')).toEqual([])
+    expect(parseSuggestions('Uninstall the old package')).toEqual([])
+    // A hyphen inside a word is no flag.
+    expect(parseSuggestions('Fix the off-by-one in the feed parser')).toEqual(['Fix the off-by-one in the feed parser'])
+  })
+
   test('plain next steps still pass', () => {
     expect(parseSuggestions('Run the tests\nCommit these changes\nOpen a draft PR')).toEqual(['Run the tests', 'Commit these changes', 'Open a draft PR'])
     expect(parseSuggestions('Fix the dropdown styling\nAdd a keyboard shortcut')).toEqual(['Fix the dropdown styling', 'Add a keyboard shortcut'])
@@ -1514,7 +1528,12 @@ describe('settings', () => {
   const done = { durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as const
 
   test('with nothing set, every setting reads as its default in plugin.json', () => {
-    expect(settings({})).toEqual({ surfaces: 'everywhere', maxButtons: 8, besideDesktopBox: 'fill', repoSteps: true, suggest: false, suggestLimit: 20, log: false })
+    expect(settings({})).toEqual({ surfaces: 'everywhere', maxButtons: 8, besideDesktopBox: 'fill', repoSteps: true, suggest: false, suggestLimit: 20, log: false, logDays: 30 })
+    // A count of days: 0 keeps every log, and anything that is no count reads as the default.
+    expect(settings({ logDays: 0 }).logDays).toBe(0)
+    expect(settings({ logDays: 7.9 }).logDays).toBe(7)
+    expect(settings({ logDays: -3 }).logDays).toBe(30)
+    expect(settings({ logDays: 'all' }).logDays).toBe(30)
     // Repo steps are on unless turned off.
     expect(settings({ repoSteps: false }).repoSteps).toBe(false)
     expect(settings({ repoSteps: 'off' }).repoSteps).toBe(true)
@@ -1724,5 +1743,51 @@ describe('settings', () => {
     const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
     expect(await band.find({ type: 'Button', key: 'choice-0' })).toBeDefined()
     await band.unmount()
+  })
+})
+
+describe('old logs', () => {
+  const ROOT = '/home/u/.claude/logs/next-action-hero'
+  const entry = (name: string, kind: 'file' | 'dir' | 'other' = 'dir') => ({ name, kind, size: 0, mtimeMs: 0, isLink: kind === 'other' })
+  // The 10th of December 2026: with 30 days kept, the oldest day that stays is the 10th of November.
+  const start = async ($: any, on: any, listed: ReturnType<typeof entry>[], exists = true): Promise<string[][]> => {
+    const runs: string[][] = []
+    on('session.start', () => ({ cwd: '/work' }))
+    on('env.get', (_: unknown, e: { name: string }) => ({ value: e.name === 'HOME' ? '/home/u' : undefined }))
+    on('clock.now', () => ({ value: Date.UTC(2026, 11, 10, 20, 22, 30, 5) }))
+    on('fs.exists', () => ({ value: exists }))
+    on('fs.list', (_: unknown, e: { path: string }) => ({ value: e.path === ROOT ? listed : [] }))
+    on('process.run', (_: unknown, e: { argv: readonly string[] }) => {
+      runs.push([...e.argv])
+      return ran('')
+    })
+    await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+    await settle()
+    return runs
+  }
+
+  test('with the log on, a session start deletes the day folders older than logDays, and nothing else', { options: { log: true } }, async ($, on) => {
+    const runs = await start($, on, [
+      entry('2026-11-09'),
+      entry('2026-11-10'),
+      entry('2026-12-10'),
+      entry('2025-01-01', 'other'), // a link: never followed
+      entry('2025-01-02', 'file'),
+      entry('archive'),
+      entry('2025-01-03 -rf'),
+    ])
+    expect(runs).toEqual([['rm', '-r', '--', `${ROOT}/2026-11-09`]])
+  })
+
+  test('logDays sets how many days stay, and 0 keeps them all', { options: { log: true, logDays: 0 } }, async ($, on) => {
+    expect(await start($, on, [entry('2020-01-01')])).toEqual([])
+  })
+
+  test('with the log off, nothing is listed or deleted', async ($, on) => {
+    expect(await start($, on, [entry('2020-01-01')])).toEqual([])
+  })
+
+  test('with no log folder yet, rm never runs', { options: { log: true } }, async ($, on) => {
+    expect(await start($, on, [entry('2020-01-01')], false)).toEqual([])
   })
 })
