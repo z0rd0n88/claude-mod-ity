@@ -89,6 +89,59 @@ sidebar title (the app's `set_session_title`), so Desktop and the terminal agree
 - Classic `settings.json` hooks have no timer event in the part of the event list read
   (`ClassicResultFields`); the timer is the mod's `$.clock.every`.
 
+### Step 1 results, 2026-12-28
+
+| Session | Logged title equals shown title | `/rename` changes the terminal name | `set_session_title` changes the sidebar title |
+|---|---|---|---|
+| Desktop, in a worktree | not run | not run | not run |
+| Terminal | pass | pass | n/a |
+| Cloud | not run | not run | not run |
+
+**Terminal** (Claude Code 2.1.357, the verify-mods harness, run `namer-term`; screens in
+`~/.local/state/claude-mod-ity-verify/namer-term/`):
+
+- Title: the mod logged `title read from claude agents --json: "Namer-test-go"`, the name
+  `claude agents --json` gave from outside the session. The terminal draws no name until
+  `/rename` sets one.
+- `/rename`: `$.command.run({ command: 'rename', args: 'namer-test[claude-mod-ity]' })`
+  printed `Session renamed to: namer-test[claude-mod-ity]`. The prompt border and
+  `claude agents --json` then showed that name.
+- `set_session_title`: n/a. Both call shapes threw `HooksError: session-namer: $.mcp.call:
+  no connected MCP tool "set_session_title" on a server named "ccd_session_mgmt"`.
+
+**Desktop and Cloud: not run.** Each needs a test session that only the user can start, and
+neither was started within 45 minutes of being offered. So the server name and call shape
+for `set_session_title`, and what `$.session.repo()` gives in a worktree, are still unknown.
+
+- Desktop loads a mod from `CLAUDE_CODE_PLUGIN_DIRS` in `~/.claude/settings.json`, and a
+  hook there refuses an edit on `main`: the entry needs a ClaudeConfig PR. A project's
+  settings cannot carry it. The test session copies the mod into its own session mods
+  folder instead.
+- The test build renames only a session whose prompt holds `namer-test-go` on a line of
+  its own.
+
+**What the run contradicts or adds:**
+
+- `$.session.repo()` answers an object or null, not a name: `{ root, remote, internal,
+  name }`. Its types say `name` is null unless `internal` is true, and `root` is the main
+  working tree's for a worktree. The `repo` field has to come from `root` or `remote`. The
+  terminal run was outside git and logged `null`.
+- A rename is not free. `/rename` resolved with `context: ["<system-reminder>The user named
+  this session "namer-test[claude-mod-ity]". ...`, a hidden message the model reads on its
+  next request. "Brackets stale ... costs no tokens" is wrong by that much, and the model is
+  told the user chose the name.
+- The transcript already records who named a session: an `ai-title` row for the app's name,
+  a `custom-title` row after `/rename`. A mod's `/rename` writes `custom-title` too, so step
+  4 must mark its own renames to tell them from the person's.
+- `$.command.run` is queued until the session is idle: `/rename` ran after both
+  `$.mcp.call` attempts had answered.
+- A row of `claude agents --json` can have no `name`.
+- `$.session.surface()` is deprecated; `$.session.surfaces()` gave `["terminal"]`.
+- The engine leads each `$.ui.log` line with the mod's name, and the lines are kept in the
+  transcript as `system` rows.
+- `claude plugin test` exits 1 for a mod with no tests, so `scripts/check.sh` fails on this
+  branch until step 2 adds them.
+
 ### If step 1 fails
 
 - **`/rename` from a mod is refused:** terminal names stay as they are; report it.
