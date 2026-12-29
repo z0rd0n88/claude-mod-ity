@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 scripts/check.sh                                          # every mod and theme: validate, test, tsc
 claude plugin validate mods/<mod>                         # manifest, hooks, declared state
 claude plugin test mods/<mod>                             # all of one mod's tests
-npx -y -p typescript tsc -p mods/<mod>                    # types; run check.sh once first (below)
+npx -y -p typescript@7.1.2 tsc -p mods/<mod>              # types; run check.sh once first (below)
 claude plugin test mods/<mod> 2>&1 | grep -A8 '^(fail)'   # only the failures
 ```
 
