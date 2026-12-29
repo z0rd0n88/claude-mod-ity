@@ -14,7 +14,7 @@ for mod in mods/*/ themes/*/; do
   if [ ! -f "$mod/tsconfig.json" ]; then
     echo "missing ${mod}tsconfig.json: commit one that extends ./.claude-plugin/types/tsconfig.json"; rc=1
   elif [ -d "$mod/.claude-plugin/types" ]; then
-    npx -y -p typescript tsc -p "$mod" || rc=1
+    npx -y -p typescript@7.1.2 tsc -p "$mod" || rc=1
   else
     echo "tsc skipped: no .claude-plugin/types (load the mod in a session once)"
   fi
