@@ -100,18 +100,22 @@ sidebar title (the app's `set_session_title`), so Desktop and the terminal agree
 **Terminal** (Claude Code 2.1.357, the verify-mods harness, run `namer-term`; screens in
 `~/.local/state/claude-mod-ity-verify/namer-term/`):
 
-- Title: the mod logged `title read from claude agents --json: "Namer-test-go"`, the name
-  `claude agents --json` gave from outside the session. The terminal draws no name until
-  `/rename` sets one.
+- Title: before the rename the mod logged `title read from claude agents --json:
+  "Namer-test-go"`, and the terminal drew no name to compare it with. After the rename it
+  logged `claude agents --json now "namer-test[claude-mod-ity]"`, the name on the prompt
+  border.
+- Desktop sidebar: the harness session is not one of the app's 60 newest sessions
+  (`list_sessions`), so there was no sidebar title to compare.
 - `/rename`: `$.command.run({ command: 'rename', args: 'namer-test[claude-mod-ity]' })`
   printed `Session renamed to: namer-test[claude-mod-ity]`. The prompt border and
   `claude agents --json` then showed that name.
 - `set_session_title`: n/a. Both call shapes threw `HooksError: session-namer: $.mcp.call:
   no connected MCP tool "set_session_title" on a server named "ccd_session_mgmt"`.
 
-**Desktop and Cloud: not run.** Each needs a test session that only the user can start, and
-neither was started within 45 minutes of being offered. So the server name and call shape
-for `set_session_title`, and what `$.session.repo()` gives in a worktree, are still unknown.
+**Desktop and Cloud: not run yet.** Each needs a test session that only the user can start,
+and neither was started within 45 minutes of being offered. So the server name and call
+shape for `set_session_title`, and what `$.session.repo()` gives in a worktree, are still
+unknown. Step 1 is not done until the Desktop row is filled.
 
 - Desktop loads a mod from `CLAUDE_CODE_PLUGIN_DIRS` in `~/.claude/settings.json`, and a
   hook there refuses an edit on `main`: the entry needs a ClaudeConfig PR. A project's
