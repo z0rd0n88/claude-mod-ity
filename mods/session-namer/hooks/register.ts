@@ -12,6 +12,8 @@ const COMMAND_TITLE = 'namer-test[claude-mod-ity]'
 const MARKER = 'namer-test-go'
 // The Desktop app's session tools, by the name in `mcp__ccd_session_mgmt__set_session_title`.
 const APP_SERVER = 'ccd_session_mgmt'
+// A cloud session has this server in its place, by the name in `mcp__claude-code-remote__set_session_title`.
+const CLOUD_SERVER = 'claude-code-remote'
 // How long a write is given to reach the other name before both are read.
 const SETTLE_MS = 3000
 // Desktop keeps no `$.ui.log` line in the transcript, so every line also goes to this file,
@@ -59,12 +61,25 @@ async function agentsName($: EngineInterface): Promise<string> {
   return row.name ?? 'row has no name'
 }
 
-/** This session's title in the Desktop sidebar with who set it, as the app's `get_session` labels it. */
+/** What the cloud's `get_session` answers for this session, as text. */
+async function cloudSession($: EngineInterface): Promise<string> {
+  const result = await $.mcp.call(CLOUD_SERVER, 'get_session', {})
+  return result.content.map(block => block.text ?? '').join(' ')
+}
+
+/** This session's title where the app shows it: the Desktop sidebar's with who set it, or the cloud's record. */
 async function sidebarTitle($: EngineInterface): Promise<string> {
-  const result = await $.mcp.call(APP_SERVER, 'get_session', { session_id: 'self' })
-  const text = result.content[0]?.text ?? ''
-  if (result.isError) return `get_session answered with an error: ${text.slice(0, 200)}`
-  return (JSON.parse(text) as { label?: string }).label ?? 'no label'
+  let note = ''
+  try {
+    const result = await $.mcp.call(APP_SERVER, 'get_session', { session_id: 'self' })
+    const text = result.content[0]?.text ?? ''
+    const label = (JSON.parse(text) as { label?: string }).label
+    if (label !== undefined) return label
+    note = `${APP_SERVER} get_session gave no label in ${text.slice(0, 150)}; `
+  } catch {
+    // No Desktop app behind this session, or an answer that is not the app's: read the cloud's.
+  }
+  return `${note}${CLOUD_SERVER} get_session: ${(await cloudSession($)).slice(0, 300)}`
 }
 
 /** Both names as they stand, in one line. */
@@ -86,6 +101,20 @@ async function setAppTitle($: EngineInterface, asApp: boolean): Promise<boolean>
   }
 }
 
+/** The cloud's own `set_session_title`, which takes the session's `session_...` id. A refusal is logged, never thrown. */
+async function setCloudTitle($: EngineInterface): Promise<void> {
+  try {
+    const id = /session_[A-Za-z0-9]+/.exec(await cloudSession($))?.[0]
+    if (id === undefined) return await say($, `${CLOUD_SERVER} get_session named no session_ id`)
+    const shape = `$.mcp.call(${show(CLOUD_SERVER)}, "set_session_title", { session_id: ${show(id)}, title: ${show(APP_TITLE)} })`
+    await say($, `attempting ${shape}`)
+    const result = await $.mcp.call(CLOUD_SERVER, 'set_session_title', { session_id: id, title: APP_TITLE })
+    await say($, `${shape} ${result.isError ? 'answered with an error' : 'worked'}: ${show(result.content).slice(0, 600)}`)
+  } catch (err) {
+    await say($, `${CLOUD_SERVER} set_session_title threw: ${String(err)}`)
+  }
+}
+
 async function tick($: EngineInterface): Promise<void> {
   if (isDone) return
   const messages = await $.session.messages({ last: 50 })
@@ -100,7 +129,7 @@ async function tick($: EngineInterface): Promise<void> {
   await say($, `$.session.surface() = ${await tell(() => $.session.surface())}, $.session.surfaces() = ${await tell(() => $.session.surfaces())}`)
   await say($, `"rename" in $.command.list(): ${await tell(async () => (await $.command.list()).some(c => c.name === 'rename'))}`)
 
-  if (!(await setAppTitle($, false))) await setAppTitle($, true)
+  if (!(await setAppTitle($, false)) && !(await setAppTitle($, true))) await setCloudTitle($)
   await $.clock.sleep(SETTLE_MS)
   await say($, `after set_session_title: ${await names($)}`)
 
