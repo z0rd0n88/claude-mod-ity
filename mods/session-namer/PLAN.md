@@ -89,13 +89,29 @@ sidebar title (the app's `set_session_title`), so Desktop and the terminal agree
 - Classic `settings.json` hooks have no timer event in the part of the event list read
   (`ClassicResultFields`); the timer is the mod's `$.clock.every`.
 
-### Step 1 results, 2026-12-28
+### Step 1 results, 2026-12-28 and 2026-12-29
 
 | Session | Logged title equals shown title | `/rename` changes the terminal name | `set_session_title` changes the sidebar title |
 |---|---|---|---|
-| Desktop, in a worktree | not run | not run | not run |
+| Desktop, in a worktree | pass | pass | pass |
 | Terminal | pass | pass | n/a |
-| Cloud | not run | not run | not run |
+| Cloud | fail | pass | fail |
+
+**The call that works in Desktop:** `$.mcp.call("ccd_session_mgmt", "set_session_title",
+{ session_id: "self", title })`, plain, with no `asApp`. It answered `Renamed this session to
+"namer-test-app[claude-mod-ity]" (was "namer-test[claude-mod-ity]").`
+
+**The two writes are not equal in Desktop.** `set_session_title` changes both names.
+`/rename` changes only the Claude Code name and leaves the sidebar title behind:
+
+| After | `claude agents --json` | Sidebar (`get_session`) |
+|---|---|---|
+| `set_session_title` to `namer-test-app[claude-mod-ity]` | `namer-test-app[claude-mod-ity]` | `namer-test-app[claude-mod-ity]` |
+| then `/rename` to `namer-test[claude-mod-ity]` | `namer-test[claude-mod-ity]` | `namer-test-app[claude-mod-ity]` |
+
+So a Desktop session is renamed with `set_session_title` alone, and a session with no
+`ccd_session_mgmt` server with `/rename` alone. Running `/rename` after the app's call is
+what puts the two names out of step.
 
 **Terminal** (Claude Code 2.1.357, the verify-mods harness, run `namer-term`; screens in
 `~/.local/state/claude-mod-ity-verify/namer-term/`):
@@ -112,24 +128,65 @@ sidebar title (the app's `set_session_title`), so Desktop and the terminal agree
 - `set_session_title`: n/a. Both call shapes threw `HooksError: session-namer: $.mcp.call:
   no connected MCP tool "set_session_title" on a server named "ccd_session_mgmt"`.
 
-**Desktop and Cloud: not run yet.** Each needs a test session that only the user can start,
-and neither was started within 45 minutes of being offered. So the server name and call
-shape for `set_session_title`, and what `$.session.repo()` gives in a worktree, are still
-unknown. Step 1 is not done until the Desktop row is filled.
+**Desktop, in a worktree** (Claude Code 2.1.357, a session the user started for the test in
+worktree `happy-mestorf-af676f`; the mod's lines are in
+`~/.local/state/claude-mod-ity-verify/session-namer.log`):
+
+- Title: before any rename `claude agents --json` and the app's `get_session` both gave
+  `session-namer Desktop rename test`. At the start of the second run the mod logged
+  `claude agents --json has "namer-test[claude-mod-ity]"; the sidebar has
+  "\"namer-test[claude-mod-ity]\" (title set by an agent)..."`.
+- `$.session.repo()` logged `{"root":"/home/alex/projects/claude-mod-ity","remote":
+  "git@github.com:z0rd0n88/claude-mod-ity.git","internal":false,"name":null}`: `root` is
+  the repo's main working tree, not the worktree folder, and `name` is null.
+  `$.session.cwd()` and `$.session.root()` both gave the worktree folder.
+- First run, both writes to one title: the sidebar and `claude agents --json` both showed
+  `namer-test[claude-mod-ity]`. The same happened in the session that built the mod, which
+  the user offered for the test by sending the marker there.
+- Second run, a title per write: the table above.
+- After the mod's `set_session_title` the app still labels the title "set by an agent".
+
+**Cloud** (Claude Code 2.1.358, a cloud session the user started on the pushed branch):
+
+- The mod loads: `The permission mode turned on mod hot-reloading for this session and the
+  mods under /root/.claude/dev-mods/caf90778-... loaded`, with nobody asked.
+- `/rename`: the transcript has `Session renamed to: namer-test[claude-mod-ity]` with
+  `commandRun: {"command": "rename", ...}`, and `claude agents --json` in the container
+  gave `"name": "namer-test[claude-mod-ity]"`.
+- Title: fail. At the start of the second run the mod logged `claude agents --json has
+  "claude-mod-ity-53"`, while the app lists the session as `session-namer cloud load test`.
+  The mod reads the container's name, which is not the title the app shows.
+- `/rename` reaches only the container. Eight minutes after the first run's rename the app
+  still listed `session-namer cloud load test`. The container's name did not last either:
+  its Claude process restarted between the runs (pid 372, then 13413) and the name was
+  back to `claude-mod-ity-53`.
+- `set_session_title`: fail. Both call shapes threw `HooksError: session-namer: $.mcp.call:
+  no connected MCP tool "set_session_title" on a server named "ccd_session_mgmt"`. So a
+  mod cannot change the title the app shows for a cloud session.
+- `get_session` on that server did answer there, with no `label` in it.
+- `$.session.repo()` logged `{"root":"/home/user/claude-mod-ity","remote":
+  "https://github.com/z0rd0n88/claude-mod-ity","internal":false,"name":null}`.
+
+**How the mod was loaded:**
 
 - Desktop loads a mod from `CLAUDE_CODE_PLUGIN_DIRS` in `~/.claude/settings.json`, and a
   hook there refuses an edit on `main`: the entry needs a ClaudeConfig PR. A project's
-  settings cannot carry it. The test session copies the mod into its own session mods
-  folder instead.
+  settings cannot carry it. Each test session copied the mod into its own session mods
+  folder (`~/.claude/dev-mods/<session id>/`) instead, which loads it in that session only.
 - The test build renames only a session whose prompt holds `namer-test-go` on a line of
   its own.
 
 **What the run contradicts or adds:**
 
+- "Every rename writes both names" is wrong: see the two tables above. Each session uses
+  one write path, chosen by whether it has the `ccd_session_mgmt` server.
 - `$.session.repo()` answers an object or null, not a name: `{ root, remote, internal,
-  name }`. Its types say `name` is null unless `internal` is true, and `root` is the main
-  working tree's for a worktree. The `repo` field has to come from `root` or `remote`. The
-  terminal run was outside git and logged `null`.
+  name }`. `name` was null in the worktree session, so the `repo` field is the last part
+  of `root` (the main working tree's, so a worktree gives the repo's name) or of `remote`.
+  The terminal run was outside git and logged `null`.
+- A mod can read the sidebar title: `$.mcp.call("ccd_session_mgmt", "get_session",
+  { session_id: "self" })` answers the title and a label saying who set it. Step 4 can
+  use that label in Desktop.
 - A rename is not free. `/rename` resolved with `context: ["<system-reminder>The user named
   this session "namer-test[claude-mod-ity]". ...`, a hidden message the model reads on its
   next request. "Brackets stale ... costs no tokens" is wrong by that much, and the model is
@@ -140,9 +197,14 @@ unknown. Step 1 is not done until the Desktop row is filled.
 - `$.command.run` is queued until the session is idle: `/rename` ran after both
   `$.mcp.call` attempts had answered.
 - A row of `claude agents --json` can have no `name`.
-- `$.session.surface()` is deprecated; `$.session.surfaces()` gave `["terminal"]`.
-- The engine leads each `$.ui.log` line with the mod's name, and the lines are kept in the
-  transcript as `system` rows.
+- The goal's "every session" does not hold for cloud sessions: the mod loads there, but
+  nothing it can write changes the title the app shows.
+- `$.session.surface()` is deprecated. `$.session.surfaces()` gave `["terminal"]` in the
+  terminal, `[]` in the Desktop session (`surface()` null) and `["desktop"]` in the cloud
+  session. It does not tell which write path a session has; the `$.mcp.call` error does.
+- The engine leads each `$.ui.log` line with the mod's name. The terminal keeps the lines
+  in the transcript as `system` rows; Desktop and cloud sessions keep none, so a mod that
+  must leave a record there writes a file.
 - `claude plugin test` exits 1 for a mod with no tests, so `scripts/check.sh` fails on this
   branch until step 2 adds them.
 

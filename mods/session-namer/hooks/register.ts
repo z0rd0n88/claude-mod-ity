@@ -14,8 +14,9 @@ const MARKER = 'namer-test-go'
 const APP_SERVER = 'ccd_session_mgmt'
 // How long a write is given to reach the other name before both are read.
 const SETTLE_MS = 3000
-// Desktop keeps no `$.ui.log` line in the transcript, so every line also goes to this file.
-const KEEP = 'mkdir -p "$HOME/.local/state/claude-mod-ity-verify" && cat >> "$HOME/.local/state/claude-mod-ity-verify/session-namer.log"'
+// Desktop keeps no `$.ui.log` line in the transcript, so every line also goes to this file,
+// which only its owner can read.
+const KEEP = 'umask 077; mkdir -p "$HOME/.local/state/claude-mod-ity-verify" && cat >> "$HOME/.local/state/claude-mod-ity-verify/session-namer.log"'
 
 // The test renames run once per session.
 let isDone = false
