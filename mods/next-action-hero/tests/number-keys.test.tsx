@@ -289,7 +289,14 @@ describe('a reply that asks for a number', () => {
   })
 
   test('each way of asking for a number counts, near the end of the reply only', () => {
-    for (const q of ['How long should it wait?', 'What port should it use?', 'Can you give me a number between 1 and 5?']) expect(asksForNumber(q)).toBe(true)
+    const phrases = [
+      'how many', 'how much', 'how long', 'how often', 'how big', 'how far',
+      'what number', 'what port', 'what version', 'what size', 'what count', 'what percent', 'what percentage', 'what value',
+      'which number', 'which port', 'which line', 'which version', 'which step', 'which item',
+      'pick a number', 'a number from', 'a number between',
+    ]
+    // Compared as a list, so a failure names the phrase that no longer counts.
+    expect(phrases.filter(p => !asksForNumber(`Should I push it? And ${p} should it be?`))).toEqual([])
     expect(asksForNumber(`How many retries? ${'I set it to three and moved on. '.repeat(30)}Should I push it?`)).toBe(false)
     expect(asksForNumber(`How many retries should it make? ${'The default is three. '.repeat(5)}`)).toBe(true)
   })
