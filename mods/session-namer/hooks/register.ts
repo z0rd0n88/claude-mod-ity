@@ -10,6 +10,8 @@ const COMMAND_TITLE = 'namer-test[claude-mod-ity]'
 // A session is renamed only after a prompt holds this word on a line of its own, so a session
 // that loads the mod without being opened for the test is left alone.
 const MARKER = 'namer-test-go'
+// The second way to ask, for a session whose prompts the mod does not see: a file of that name.
+const ASK_FILE = 'test -e "$HOME/.local/state/claude-mod-ity-verify/namer-test-go"'
 // The Desktop app's session tools, by the name in `mcp__ccd_session_mgmt__set_session_title`.
 const APP_SERVER = 'ccd_session_mgmt'
 // A cloud session has this server in its place, by the name in `mcp__claude-code-remote__set_session_title`.
@@ -31,13 +33,27 @@ function show(value: unknown): string {
   }
 }
 
-/** One line on screen (the engine leads it with the mod's name) and in the log file. Never throws. */
-async function say($: EngineInterface, text: string): Promise<void> {
-  $.ui.log(text)
+/** One line in the log file. Never throws. */
+async function keep($: EngineInterface, text: string): Promise<void> {
   try {
     await $.process.run(['sh', '-c', KEEP], { stdin: `${await $.session.id()} ${text}\n` })
   } catch {
-    // The line is on screen; the file is the second copy.
+    // Nowhere else to say it.
+  }
+}
+
+/** One line on screen (the engine leads it with the mod's name) and in the log file. Never throws. */
+async function say($: EngineInterface, text: string): Promise<void> {
+  $.ui.log(text)
+  await keep($, text)
+}
+
+/** Whether the file that asks for the test is there. */
+async function hasAskFile($: EngineInterface): Promise<boolean> {
+  try {
+    return (await $.process.run(['sh', '-c', ASK_FILE])).exitCode === 0
+  } catch {
+    return false
   }
 }
 
@@ -120,7 +136,11 @@ async function tick($: EngineInterface): Promise<void> {
   const messages = await $.session.messages({ last: 50 })
   // A whole line, not a whole message: a session started by another session gets its prompt wrapped.
   const isAsked = (text: string) => text.split('\n').some(line => line.trim() === MARKER)
-  if ('deny' in messages || !messages.some(m => m.role === 'user' && isAsked(m.text))) return
+  const isInPrompt = !('deny' in messages) && messages.some(m => m.role === 'user' && isAsked(m.text))
+  const isInFile = await hasAskFile($)
+  // Every tick leaves a line in the file, so a silent mod can be told from one that never ran.
+  await keep($, `tick: ${'deny' in messages ? 'messages denied' : `${messages.length} messages read`}, marker in a prompt ${isInPrompt}, ask file ${isInFile}`)
+  if (!isInPrompt && !isInFile) return
   isDone = true
 
   await say($, `start: ${await names($)}`)
