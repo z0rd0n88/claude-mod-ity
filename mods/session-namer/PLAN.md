@@ -95,7 +95,10 @@ sidebar title (the app's `set_session_title`), so Desktop and the terminal agree
 |---|---|---|---|
 | Desktop, in a worktree | pass | pass | pass |
 | Terminal | pass | pass | n/a |
-| Cloud | fail | pass | fail |
+| Cloud | fail | pass, for the container's name only | n/a for the app's tool; the cloud's own tool: not run |
+
+A cell is n/a where the session has no `ccd_session_mgmt` server, so the call under test
+cannot be made at all.
 
 **The call that works in Desktop:** `$.mcp.call("ccd_session_mgmt", "set_session_title",
 { session_id: "self", title })`, plain, with no `asApp`. It answered `Renamed this session to
@@ -109,9 +112,13 @@ sidebar title (the app's `set_session_title`), so Desktop and the terminal agree
 | `set_session_title` to `namer-test-app[claude-mod-ity]` | `namer-test-app[claude-mod-ity]` | `namer-test-app[claude-mod-ity]` |
 | then `/rename` to `namer-test[claude-mod-ity]` | `namer-test[claude-mod-ity]` | `namer-test-app[claude-mod-ity]` |
 
-So a Desktop session is renamed with `set_session_title` alone, and a session with no
-`ccd_session_mgmt` server with `/rename` alone. Running `/rename` after the app's call is
-what puts the two names out of step.
+The split is not lag: 13 minutes later the two names still differed. So in Desktop
+`set_session_title` alone sets both names, and `/rename` adds nothing the app's call has
+not already written. The two only disagree when they are given different titles.
+
+Each `/rename` from the mod also ended a turn in the test session, and the app sent the
+session that started it a "finished a turn ... Session renamed to" note, twice. No such
+note came for `set_session_title`.
 
 **Terminal** (Claude Code 2.1.357, the verify-mods harness, run `namer-term`; screens in
 `~/.local/state/claude-mod-ity-verify/namer-term/`):
@@ -128,7 +135,7 @@ what puts the two names out of step.
 - `set_session_title`: n/a. Both call shapes threw `HooksError: session-namer: $.mcp.call:
   no connected MCP tool "set_session_title" on a server named "ccd_session_mgmt"`.
 
-**Desktop, in a worktree** (Claude Code 2.1.357, a session the user started for the test in
+**Desktop, in a worktree** (Claude Code 2.1.358, a session the user started for the test in
 worktree `happy-mestorf-af676f`; the mod's lines are in
 `~/.local/state/claude-mod-ity-verify/session-namer.log`):
 
@@ -157,13 +164,24 @@ worktree `happy-mestorf-af676f`; the mod's lines are in
   "claude-mod-ity-53"`, while the app lists the session as `session-namer cloud load test`.
   The mod reads the container's name, which is not the title the app shows.
 - `/rename` reaches only the container. Eight minutes after the first run's rename the app
-  still listed `session-namer cloud load test`. The container's name did not last either:
-  its Claude process restarted between the runs (pid 372, then 13413) and the name was
-  back to `claude-mod-ity-53`.
-- `set_session_title`: fail. Both call shapes threw `HooksError: session-namer: $.mcp.call:
-  no connected MCP tool "set_session_title" on a server named "ccd_session_mgmt"`. So a
-  mod cannot change the title the app shows for a cloud session.
-- `get_session` on that server did answer there, with no `label` in it.
+  still listed `session-namer cloud load test` (`ListAgents`), and 22 minutes after it
+  still did. The container's name did not last either: its Claude process restarted
+  between the runs (pid 372, then 13413) and the second run started from
+  `claude-mod-ity-53`. The first run did not log its starting name, so "back to" is a guess.
+- `set_session_title` on `ccd_session_mgmt`: n/a. Both call shapes threw `HooksError:
+  session-namer: $.mcp.call: no connected MCP tool "set_session_title" on a server named
+  "ccd_session_mgmt"`, the terminal's error.
+- The cloud session has title tools of its own on another server:
+  `mcp__claude-code-remote__set_session_title` (`{ session_id, title }`, the id starting
+  `session_`) and `mcp__claude-code-remote__get_session` (no argument for the calling
+  session), which answered `"title":"session-namer cloud load test"`. **Not run:** the
+  test build was changed to try them, but it never acted again in the cloud session, in a
+  rerun and after the marker was sent again by a message from this session. Two causes
+  are open: that message is stored with `isMeta: true` and `origin.kind: "peer"` and may
+  not come back from `$.session.messages`, or the third copy of the mod did not load. The
+  user typing the marker in that session would tell them apart.
+- The mod's `get_session` call on `ccd_session_mgmt` did not throw there and logged "no
+  label". What answered it is unexplained.
 - `$.session.repo()` logged `{"root":"/home/user/claude-mod-ity","remote":
   "https://github.com/z0rd0n88/claude-mod-ity","internal":false,"name":null}`.
 
@@ -178,8 +196,9 @@ worktree `happy-mestorf-af676f`; the mod's lines are in
 
 **What the run contradicts or adds:**
 
-- "Every rename writes both names" is wrong: see the two tables above. Each session uses
-  one write path, chosen by whether it has the `ccd_session_mgmt` server.
+- "Every rename writes both names" was the user's decision, so it is theirs to revisit:
+  in Desktop the app's call alone writes both, and the extra `/rename` costs a turn, a
+  note to the parent session and a hidden message to the model.
 - `$.session.repo()` answers an object or null, not a name: `{ root, remote, internal,
   name }`. `name` was null in the worktree session, so the `repo` field is the last part
   of `root` (the main working tree's, so a worktree gives the repo's name) or of `remote`.
@@ -197,8 +216,9 @@ worktree `happy-mestorf-af676f`; the mod's lines are in
 - `$.command.run` is queued until the session is idle: `/rename` ran after both
   `$.mcp.call` attempts had answered.
 - A row of `claude agents --json` can have no `name`.
-- The goal's "every session" does not hold for cloud sessions: the mod loads there, but
-  nothing it can write changes the title the app shows.
+- The goal's "every session" is unproven for cloud sessions: the mod loads there, but
+  `/rename` does not change the title the app shows, and the one tool that might,
+  `claude-code-remote`'s `set_session_title`, is untested.
 - `$.session.surface()` is deprecated. `$.session.surfaces()` gave `["terminal"]` in the
   terminal, `[]` in the Desktop session (`surface()` null) and `["desktop"]` in the cloud
   session. It does not tell which write path a session has; the `$.mcp.call` error does.
