@@ -1,8 +1,28 @@
 # claude-mod-ity
 
-Claude Code mods. They are commodities. Tested with Claude Code 2.1.316.
+Claude Code mods. They are commodities.
+
+| Mod | What it does |
+|---|---|
+| [next-action-hero](#next-action-hero) | Turns the choices in Claude's reply into buttons above the prompt |
+| [github-panel](#github-panel) | Your GitHub issues and pull requests, in a pane beside the chat |
+| [compact-courier](#compact-courier) | A Compact button that has Haiku write the summary |
+| [band-toggle](#band-toggle) | A `👀` button that hides or shows every mod's panel above the prompt |
+| [mod-divider](#mod-divider) | A line between the panels other mods show. Does not work on Claude Code 2.1.323 or later |
+| [erowid](#erowid) | A Claude Desktop theme drawn after erowid.org |
+| [y2chaos](#y2chaos) | A Claude Desktop theme with Matrix rain, Clippy and an alien in the margins |
+
+Install any of them at the Claude Code prompt, then start a new session:
+
+```
+/plugin install <mod> --marketplace z0rd0n88/claude-mod-ity
+```
+
+Mods use an early-access plugin API, so a Claude Code update can break one. Where a version was checked, the mod's section names it.
 
 ## mod-divider
+
+**Does not work on Claude Code 2.1.323 or later:** it draws no line there ([#10](https://github.com/z0rd0n88/claude-mod-ity/issues/10)). It last worked on 2.1.316.
 
 Draws one dim line across the panel between the bands other mods show above the prompt, repeating a character you choose. With fewer than two mods showing there is nothing to divide, so it draws nothing.
 
@@ -308,3 +328,30 @@ Or load it from a clone, in the `env` block of `~/.claude/settings.json`:
 Start a new session in the Desktop app's Code tab. The mod sets the theme again at every session start. To take it off, disable the plugin, or in **Settings**, search `code appearance` and select **Remove colors**.
 
 Checked with `claude plugin validate` and `claude plugin test` on Claude Code 2.1.326. A Claude Code build that doesn't take a message `style` still gets the colors and backdrop; the type and box styles need a build that does. Not yet looked at in the Desktop app: colors and spacing are taken from the site's own CSS, so judge the result there. Some of the design system's softer contrast lines fall under its own bar (borders on the black page), and Desktop still paints the theme.
+
+### y2chaos
+
+The early web at night: a near-black ground with a trace of green, pale mint text and warm Gruvbox colors. Headings are orange, links blue-sage, and code uses a Gruvbox theme. It uses the night colors whichever mode your Desktop app is in.
+
+Everything loud sits in the left and right margins, so the chat in the middle stays clear:
+
+- Matrix rain down both sides. It is a still picture and does not move.
+- Clippy at the top left and a green alien at the top right.
+- Early-internet icons under them, such as Napster, LimeWire, the old Windows flag, the AOL running man and Ask Jeeves.
+- The X-Files logo, a yin-yang and a hit counter.
+
+The margin art needs a wide window; a narrow pane leaves it out.
+
+Install, at the Claude Code prompt:
+
+```
+/plugin install y2chaos --marketplace z0rd0n88/claude-mod-ity
+```
+
+Or load it from a clone, in the `env` block of `~/.claude/settings.json`:
+
+```json
+"CLAUDE_CODE_PLUGIN_DIRS": "/path/to/claude-mod-ity/themes/y2chaos"
+```
+
+Start a new session in the Desktop app's Code tab. The larger text, the row styles and the always-night colors need Claude Code v2.1.330 or later; an older version gets only the colors and backdrop. To take it off, disable the plugin, or in **Settings**, search `code appearance` and select **Remove colors**.
