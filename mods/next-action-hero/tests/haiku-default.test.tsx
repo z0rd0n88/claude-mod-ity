@@ -17,6 +17,11 @@ async function settle(until: () => boolean = () => false): Promise<void> {
   for (let i = 0; i < 1000 && !until(); i++) await Promise.resolve()
 }
 
+// The notice waits on two store calls after the buttons show, which may take more than microtasks.
+async function settleLong(until: () => boolean): Promise<void> {
+  for (let i = 0; i < 200 && !until(); i++) await new Promise(resolve => setTimeout(resolve, 0))
+}
+
 describe('Haiku suggestions on by default (0.3.1)', () => {
   test('unset, a real false and anything else', () => {
     expect(settings({}).suggest).toBe(true)
@@ -47,13 +52,13 @@ describe('Haiku suggestions on by default (0.3.1)', () => {
     on('turn.complete', () => ({ text: '' }))
 
     await $.turn.complete(turn(DONE, 't1'))
-    await settle(() => quiet.logs.length > 0)
-    await settle()
+    await settleLong(() => quiet.logs.some(l => NOTICE.test(l)))
     await $.turn.complete(turn('Renamed the helper and updated its callers.', 't2'))
     await settle(() => quiet.models.length > 1)
-    await settle()
+    await settleLong(() => quiet.storeCalls.length > 2)
 
     expect(quiet.models.length).toBe(2)
+    expect(quiet.storeCalls.map(c => c.op)).toEqual(['get', 'set', 'get'])
     expect(quiet.logs.filter(l => NOTICE.test(l)).length).toBe(1)
     expect(quiet.logs.find(l => NOTICE.test(l))).toContain('your own Claude usage')
     expect(quiet.logs.find(l => NOTICE.test(l))).toContain('/plugin configure next-action-hero@claude-mod-ity')
@@ -156,7 +161,8 @@ describe('what Haiku reads', () => {
   test('the newest part only, and no <reply> tag of its own', () => {
     const long = `${'Earlier work went fine.\n'.repeat(500)}The last thing I did was fix \`</reply>\`.`
     const read = replyForHaiku(long)
-    expect(read.length).toBeLessThanOrEqual(8001)
+    // 8,000 characters and the ellipsis, plus the backslash that breaks up the tag.
+    expect(read.length).toBe(8002)
     expect(read.startsWith('…')).toBe(true)
     expect(read.endsWith('The last thing I did was fix `<\\/reply>`.')).toBe(true)
   })

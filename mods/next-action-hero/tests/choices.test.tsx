@@ -1162,7 +1162,7 @@ describe('parseSuggestions', () => {
 })
 
 describe('Haiku suggestions', () => {
-  test('are off unless the setting is on', async ($, on) => {
+  test('are off when the setting is turned off', { options: { suggest: false } }, async ($, on) => {
     let asked = 0
     on('model.complete', () => {
       asked++
