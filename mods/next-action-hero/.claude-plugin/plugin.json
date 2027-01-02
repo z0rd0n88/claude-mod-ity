@@ -1,7 +1,7 @@
 {
   "name": "next-action-hero",
-  "version": "0.3.0",
-  "description": "Buttons above the prompt for the choices Claude's last reply offered: yes/no, A/B/C, list items, Next: lines. When a reply offers none, a marked step the turn left open in the repo. A click sends that choice as your prompt.",
+  "version": "0.3.1",
+  "description": "Buttons above the prompt for the choices Claude's last reply offered: yes/no, A/B/C, list items, Next: lines. When a reply offers none, a marked step the turn left open in the repo, or a next step Haiku suggests. A click sends that choice as your prompt.",
   "author": {
     "name": "z0rd0n88"
   },
@@ -61,8 +61,8 @@
     "suggest": {
       "type": "boolean",
       "title": "Suggest a next step when Claude offers none",
-      "description": "When a reply gives no choices, waits on nothing and the repo has no step to offer, Haiku reads that reply's text, including anything Claude quoted in it such as command output or file contents (but not the tool results themselves), and suggests up to three next prompts, marked ✦. Each call uses your own Claude usage.",
-      "default": false
+      "description": "On by default. When a reply gives no choices, waits on nothing and the repo has no step to offer, Haiku reads the lines where Claude speaks to you in that reply (not its code blocks, quotes or tables, and not the tool results) and suggests up to three next prompts, marked ✦. Each call uses your own Claude usage; Suggestions per session caps them.",
+      "default": true
     },
     "suggestLimit": {
       "type": "number",
