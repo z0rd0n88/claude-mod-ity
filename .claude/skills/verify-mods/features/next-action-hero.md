@@ -7,13 +7,13 @@ When Claude's reply ends in a choice, the choices appear as buttons above the pr
 - `nah-show` draws one button per choice after a reply that offers some.
 - `nah-press` sends the button's plain text as the user's prompt.
 - `nah-clear` removes the buttons when any prompt is sent.
-- `nah-quiet` draws nothing after a reply that offers no choice.
+- `nah-quiet` with the `suggest` setting off (and repo steps with nothing to offer), draws nothing after a reply that offers no choice. From 0.3.1 `suggest` is on unless turned off.
 - `nah-options` names both options of "Should I X or wait?", where 0.1.2 draws Yes and No (0.1.3 and later).
 - `nah-quoted` draws nothing for a reply quoted from a file (0.1.3 and later).
 - `nah-log-off` writes no file under `~/.claude/logs/next-action-hero/` unless the `log` setting is on (0.1.3 and later).
 - `nah-box` beside Desktop's next-step box: up to 0.2.1 hides the buttons (and from 0.1.7 the `besideDesktopBox` setting's `show` draws them all). From 0.2.2 the default, `fill`, shows only the choices the box lacks, with no Yes, No or Done; `hide` and `show` still work as before. No repo step or Haiku suggestion beside the box unless `show`. Desktop only. Not yet seen live.
 - `nah-repo` shows Fix the failing tests, Commit these changes or Open a pull request after a reply with no choices, from what the turn did, marked `⎇ ` (0.2.0 and later).
-- `nah-haiku` with the `suggest` setting on, shows up to three Haiku suggestions marked `✦ ` after a reply with no choices, no wait on your words and no repo step; a click sends the text without the mark (0.2.1 and later). Not yet seen live.
+- `nah-haiku` with the `suggest` setting on, shows up to three Haiku suggestions marked `✦ ` after a reply with no choices, no wait on your words and no repo step; a click sends the text without the mark (0.2.1 and later). From 0.3.1 it is on with no setting changed, the first suggestion ever shown adds one transcript line starting `next-action-hero: Haiku now suggests a next step`, a saved `false` keeps it off, no suggestion runs over 60 characters, and a reply that is all code sends Haiku nothing. Not yet seen live.
 - `nah-keys` in the terminal, each label leads with its number (`[ 1 Yes ] [ 2 No ]`) and the hint reads `type 1-N or ctrl+x tab`; a prompt that is a digit alone sends that button's text as your typed prompt, logged as a click with `key: true`. A click, any other text, a digit past the buttons, Desktop, or a reply whose own numbered list (not the buttons) has an item numbered within them sends what was typed; in that last case the labels have no numbers and the hint reads `ctrl+x tab to pick` (0.2.4 and later). Not yet seen live.
 - `nah-off` when a finished turn has no answer text, the band has no Box, Button or Text, or the mod's own code throws in a hook, draws no buttons for the rest of the session and leaves one transcript line starting `next-action-hero: off for this session`; typed prompts, tool calls, Desktop's next-step box and other mods' band still go through (0.2.3 and later). Needs a changed plugin API to see live; `tests/api.test.tsx` covers it.
 

@@ -114,7 +114,7 @@ The command is queued like a typed one, so a click mid-turn compacts when the tu
 
 Claude's replies often end in a choice: "Should I push it?", "Merge now, or wait for review?", "Which one: A, B or C?". next-action-hero reads the reply and puts those choices above the prompt as buttons. A click sends that text as your prompt; the transcript marks it as sent by the plugin, and `@file` mentions in it are not expanded.
 
-It works in the terminal and in the Claude Desktop Code tab. It reads the reply with plain pattern matching: no model call, no network, no cost. English only. An optional setting, off by default, has Haiku suggest a next step when a reply offers no choice (see [Suggestions](#suggestions)).
+It works in the terminal and in the Claude Desktop Code tab. It reads the reply with plain pattern matching: no model call, no network, no cost. English only. When a reply offers no choice and the repo has no step to offer, Haiku suggests a next step, which uses your own Claude usage; it is on by default from 0.3.1 and one setting turns it off (see [Suggestions](#suggestions)).
 
 | The answer has | Buttons |
 |---|---|
@@ -171,7 +171,7 @@ At the Claude Code prompt:
 /plugin install next-action-hero --marketplace z0rd0n88/claude-mod-ity
 ```
 
-The `--marketplace` flag adds this repo as a marketplace the first time. Then start a new session: the buttons appear the next time a reply of Claude's offers a choice, or, after a reply that offers none, when the turn left a step open in the repo (see [Repo steps](#repo-steps)). Otherwise nothing shows, unless you turn on [Suggestions](#suggestions).
+The `--marketplace` flag adds this repo as a marketplace the first time. Then start a new session: the buttons appear the next time a reply of Claude's offers a choice, or, after a reply that offers none, when the turn left a step open in the repo (see [Repo steps](#repo-steps)), or else Haiku's suggestions for one (see [Suggestions](#suggestions)).
 
 ### Using it
 
@@ -200,13 +200,13 @@ To load it from a clone instead, set this in the `env` block of `~/.claude/setti
 
 ### Suggestions
 
-Off by default. Run `/plugin configure next-action-hero@claude-mod-ity` and turn on **Suggest a next step when Claude offers none**. Then, when a reply offers no choice the mod can read, does not wait on your words, and the repo has no step to offer (see [Repo steps](#repo-steps)), Haiku reads that reply and suggests up to three prompts to send next, such as "Run the tests". They arrive a second or two after the reply, each drawn with a leading `✦ ` and a dim "suggested by Haiku"; a click sends the prompt without the mark, at once, like any other button, so **read a suggested button before you click it**. In the terminal, the why line for a focused suggestion reads `a suggestion from Haiku: it read the end of Claude's reply, which offered no choice`.
+On by default from 0.3.1. To turn it off, run `/plugin configure next-action-hero@claude-mod-ity` and turn off **Suggest a next step when Claude offers none**. If you had turned it off before updating, it stays off. The first time a suggestion shows, one line in the transcript says that suggestions are on and use your usage, and then never again. When a reply offers no choice the mod can read, does not wait on your words, and the repo has no step to offer (see [Repo steps](#repo-steps)), Haiku reads that reply and suggests up to three prompts to send next, such as "Run the tests". They arrive a second or two after the reply, each drawn with a leading `✦ ` and a dim "suggested by Haiku"; a click sends the prompt without the mark, at once, like any other button, so **read a suggested button before you click it**. In the terminal, the why line for a focused suggestion reads `a suggestion from Haiku: it read the end of Claude's reply, which offered no choice`.
 
-- Haiku sees only the text of Claude's last reply (its newest 8,000 characters). That includes anything Claude quoted in it, such as command output, file contents or a diff, but not the tool results themselves.
+- Haiku sees only the lines where Claude speaks to you in its last reply (the newest 8,000 characters of them), the same lines the mod reads for choices. Code blocks, block quotes, tables, a paragraph under a line like "The page says:" and tool results are left out, so a file, a page or a key Claude printed never reaches Haiku. Inline code stays. When no line is plainly Claude's own words, for example a reply that is all code or holds raw HTML, no call is made.
 - No call is made when Claude offered choices, when the reply waits on your words (the same cases that hold back repo steps: a closing question, a Next: step like "paste the output", "let me know which…", or a set of options that could not be drawn), when the repo has a step to offer, beside Desktop's next-step box (with fill or hide; with show, the call is made), or for a subagent's reply.
 - Each call uses your own Claude usage. **Suggestions per session** caps the calls; the default is 20, and 0 turns them off. A turn whose repo steps or own choices fill the band spends nothing. The count lives in the session's memory, so it starts again when Claude Code restarts.
 - Suggestions follow **Where to show the buttons** and **Most buttons at once**, which can cut the three to two.
-- A suggestion that would start like a command or a path (`/`, `!`, `@`, `&`, `# `, `.`, `~`) or runs over 160 characters is dropped, and so is Haiku's chatter ("Here are three prompts:"). So is any suggestion with a link, shell syntax (`|`, `;`, `&&`, `$(`, a backtick, `<`, `>`), or a step that is hard to undo or touches a secret (force push, `rm`, `rmdir`, `unlink`, `--hard`, `--no-verify`, `--mirror`, `git clean`, `git restore`, `checkout --`, `stash clear`, a refspec that forces such as `+main`, discard, a short flag with `f` or `d` in it such as `-f`, `-D` or `-xfd` (so `npm install -D` and `docker compose up -d` go too), delete, drop, truncate, overwrite, uninstall, deploy, publish, `curl`, `sudo`, a key, token or password). If you send a prompt or a newer turn ends before Haiku answers, its suggestions are dropped too.
+- A suggestion that would start like a command or a path (`/`, `!`, `@`, `&`, `# `, `.`, `~`) or runs over 60 characters is dropped, not cut, and so is Haiku's chatter ("Here are three prompts:"). So is any suggestion with a link, shell syntax (`|`, `;`, `&&`, `$(`, a backtick, `<`, `>`), or a step that is hard to undo or touches a secret (force push, `rm`, `rmdir`, `unlink`, `--hard`, `--no-verify`, `--mirror`, `git clean`, `git restore`, `checkout --`, `stash clear`, a refspec that forces such as `+main`, discard, a short flag with `f` or `d` in it such as `-f`, `-D` or `-xfd` (so `npm install -D` and `docker compose up -d` go too), delete, drop, truncate, overwrite, uninstall, deploy, publish, `curl`, `sudo`, a key, token or password). If you send a prompt or a newer turn ends before Haiku answers, its suggestions are dropped too.
 
 ### Settings
 
@@ -218,7 +218,7 @@ Run `/plugin configure next-action-hero@claude-mod-ity`. Each setting starts at 
 | **Most buttons at once** | 8 | 2 to 8. A set of options that would go past it is left out whole, never cut short. |
 | **Beside Desktop's next-step box** | fill | fill: show only the choices the box lacks. hide: no buttons beside the box. show: every choice, the box's too. **Most buttons at once** counts the choices before the box's come out. |
 | **Suggest steps from the repo** | on | on, off; see Repo steps above |
-| **Suggest a next step when Claude offers none** | off | on, off; see Suggestions above |
+| **Suggest a next step when Claude offers none** | on | on, off; see Suggestions above |
 | **Suggestions per session** | 20 | 0 or more; 0 makes no Haiku call |
 | **Log answers and clicks** | off | see Log below |
 | **Days of logs to keep** | 30 | 0 to 3650; 0 keeps every day. See Log below |
