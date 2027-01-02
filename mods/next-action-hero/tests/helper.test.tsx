@@ -51,7 +51,8 @@ describe('answerQuietly', () => {
   })
 
   test('a test’s own Haiku answer shows marked buttons, numbered per call', { options: { suggest: true } }, async ($, on) => {
-    const quiet = answerQuietly(on, { model: (_, n) => answered(n === 0 ? 'Run the tests\nCommit these changes' : 'NONE') })
+    // The once-ever notice was given in an earlier session, so the log stays empty (haiku-default.test.tsx covers the notice).
+    const quiet = answerQuietly(on, { model: (_, n) => answered(n === 0 ? 'Run the tests\nCommit these changes' : 'NONE'), store: { suggestNoticeShown: true } })
     on('turn.complete', () => ({ text: '' }))
 
     await $.turn.complete(turn(DONE[0]!, 't1'))

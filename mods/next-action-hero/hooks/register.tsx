@@ -844,7 +844,7 @@ export function replyForHaiku(answer: string): string {
   return (text.length > SUGGEST_CHARS ? `…${text.slice(-SUGGEST_CHARS)}` : text).replace(/<(?=\s*\/?\s*reply\b)/gi, '<\\')
 }
 
-/** Says once, ever, that suggestions came on by default and use the person's usage. A store that fails says nothing. */
+/** Says once, ever, that suggestions are on and use the person's usage, the first time one shows. A store that fails says nothing. */
 async function noticeDefault($: EngineInterface): Promise<void> {
   try {
     if ((await $.store.get(NOTICE_KEY)) === true) return
@@ -860,7 +860,7 @@ async function noticeDefault($: EngineInterface): Promise<void> {
  * while the band still belongs to that turn. Not awaited by the turn: the buttons arrive a moment after it. Failures stay quiet in the
  * transcript log, since nobody asked for this call.
  */
-async function suggest($: EngineInterface, turnId: string, answer: string, limit: number, max: number, log: boolean, byDefault: boolean): Promise<void> {
+async function suggest($: EngineInterface, turnId: string, answer: string, limit: number, max: number, log: boolean): Promise<void> {
   // A reply that closes on a question waits on the person's own words.
   if (!answer.trim() || /\?[\s*_)\]]*$/.test(answer.trim())) return
   // A reply with no line that is plainly Claude's own words gives Haiku nothing it may read.
@@ -889,7 +889,9 @@ async function suggest($: EngineInterface, turnId: string, answer: string, limit
     const items = parseSuggestions(r.text).slice(0, max)
     if (await fill($, turnId, 'haiku', items.map(text => ({ text, rule: 'haiku' as const, source: HAIKU_WHY })))) {
       if (log) void audit($, 'suggest', turnId, { suggested: items })
-      if (byDefault) await noticeDefault($)
+      // The engine hands over the manifest's default as if it were set, so a default on can't be told from one the person chose.
+      // The line goes to everyone once: it only says what the setting does and costs.
+      await noticeDefault($)
     }
   } catch (err) {
     quietLog($, `next-action-hero: suggestion failed: ${reason(err)}`)
@@ -1029,8 +1031,6 @@ export interface Settings {
   besideDesktopBox: 'fill' | 'hide' | 'show'
   repoSteps: boolean
   suggest: boolean
-  // Whether suggest is on only because the person never set it: then the mod says once that it is on and what it costs.
-  suggestByDefault: boolean
   suggestLimit: number
   log: boolean
   logDays: number
@@ -1049,7 +1049,6 @@ export function settings(options: Readonly<Record<string, unknown>>): Settings {
     // On by default since 0.3.1. Only a real false turns it off; anything else reads as the default, on. A limit that is not a
     // count reads as none.
     suggest: options.suggest !== false,
-    suggestByDefault: typeof options.suggest !== 'boolean',
     suggestLimit: Math.max(0, Math.floor(Number(options.suggestLimit ?? 20)) || 0),
     log: options.log === true,
     // 0 keeps every log. A value that is no count reads as the default, like every other setting; ten years at most, so the cutoff is a real date.
@@ -1072,7 +1071,7 @@ async function isOff($: EngineInterface, said: { isSaid: boolean }): Promise<boo
  * the repo's steps or Haiku's suggestions after it. Throws are the caller's to catch.
  */
 async function showTurn($: EngineInterface, e: { turnId: string; reason: string; answer: string }, config: Settings, said: { isSaid: boolean }): Promise<void> {
-  const { maxButtons, besideDesktopBox, repoSteps: readsRepo, suggest: isSuggesting, suggestByDefault, suggestLimit, log } = config
+  const { maxButtons, besideDesktopBox, repoSteps: readsRepo, suggest: isSuggesting, suggestLimit, log } = config
   const isBoxed = await read($, boxed)
   const box = await read($, boxActions)
   // hide yields to the box whole, and so does fill when none of the box's buttons has text it can read: such a box may hold anything.
@@ -1108,7 +1107,7 @@ async function showTurn($: EngineInterface, e: { turnId: string; reason: string;
     // own line and skip the turn; anything else that throws here is the mod's own, and turns it off.
     void (async () => {
       const hasSteps = wantsRepo && (await suggestFromRepo($, turnId, done, maxButtons, log))
-      if (!hasSteps && isSuggesting) await suggest($, turnId, answer, suggestLimit, maxButtons, log, suggestByDefault)
+      if (!hasSteps && isSuggesting) await suggest($, turnId, answer, suggestLimit, maxButtons, log)
     })().catch(err => turnOff($, reason(err), said))
   }
 }

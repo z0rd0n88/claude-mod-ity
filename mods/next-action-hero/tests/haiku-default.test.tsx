@@ -25,12 +25,9 @@ async function settleLong(until: () => boolean): Promise<void> {
 describe('Haiku suggestions on by default (0.3.1)', () => {
   test('unset, a real false and anything else', () => {
     expect(settings({}).suggest).toBe(true)
-    expect(settings({}).suggestByDefault).toBe(true)
+    expect(settings({ suggest: true }).suggest).toBe(true)
     expect(settings({ suggest: false }).suggest).toBe(false)
-    expect(settings({ suggest: false }).suggestByDefault).toBe(false)
-    expect(settings({ suggest: true }).suggestByDefault).toBe(false)
     expect(settings({ suggest: 'no' }).suggest).toBe(true)
-    expect(settings({ suggest: 'no' }).suggestByDefault).toBe(true)
   })
 
   test('with nothing set, a reply with no choice asks Haiku and shows its suggestions', async ($, on) => {
@@ -65,16 +62,14 @@ describe('Haiku suggestions on by default (0.3.1)', () => {
     expect(quiet.store.get('suggestNoticeShown')).toBe(true)
   })
 
-  test('no notice when the person turned suggestions on themselves', { options: { suggest: true } }, async ($, on) => {
+  test('the notice comes once with the setting turned on by hand too', { options: { suggest: true } }, async ($, on) => {
     const quiet = answerQuietly(on, { model: () => answered('Run the tests') })
     on('turn.complete', () => ({ text: '' }))
 
     await $.turn.complete(turn(DONE, 't1'))
-    await settle(() => quiet.models.length > 0)
-    await settle()
+    await settleLong(() => quiet.logs.some(l => NOTICE.test(l)))
 
-    expect(quiet.logs.filter(l => NOTICE.test(l))).toEqual([])
-    expect(quiet.storeCalls).toEqual([])
+    expect(quiet.logs.filter(l => NOTICE.test(l)).length).toBe(1)
   })
 
   test('no notice once the store says it was given, as in a second session', async ($, on) => {

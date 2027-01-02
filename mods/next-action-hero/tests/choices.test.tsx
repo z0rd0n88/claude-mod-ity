@@ -1542,7 +1542,7 @@ describe('settings', () => {
   const done = { durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as const
 
   test('with nothing set, every setting reads as its default in plugin.json', () => {
-    expect(settings({})).toEqual({ surfaces: 'everywhere', maxButtons: 8, besideDesktopBox: 'fill', repoSteps: true, suggest: true, suggestByDefault: true, suggestLimit: 20, log: false, logDays: 30 })
+    expect(settings({})).toEqual({ surfaces: 'everywhere', maxButtons: 8, besideDesktopBox: 'fill', repoSteps: true, suggest: true, suggestLimit: 20, log: false, logDays: 30 })
     // A count of days: 0 keeps every log, and anything that is no count reads as the default.
     expect(settings({ logDays: 0 }).logDays).toBe(0)
     expect(settings({ logDays: 7.9 }).logDays).toBe(7)
